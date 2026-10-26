@@ -52,3 +52,4 @@ end
 @testset "TimoshenkoBeam" include("TimoshenkoBeamTests.jl")
 @testset "RigidBody spike" include("RigidBodySpikeTests.jl")
 @testset "RigidBody" include("RigidBodyTests.jl")
+@testset "RigidBody connections" include("RigidBodyConnectionTests.jl")

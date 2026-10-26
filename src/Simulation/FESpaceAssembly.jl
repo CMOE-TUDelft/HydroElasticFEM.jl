@@ -193,6 +193,24 @@ function build_entity_spaces(b::P.AbstractRigidBody, ientity, trians, config)
     return [(P.variable_symbol(b), V, U)]
 end
 
+"""
+    build_entity_spaces(j::P.RigidBodyJoint, ientity, trians, config)
+
+The multiplier of a `method = :multiplier` joint: one `ConstantFESpace` with
+a `VectorValue{nc}` value (nc = number of constraints) on `:Ω`.  Nothing
+for penalty joints.  Multiplier joints are frequency-domain only (with
+Generalized-α they would make an index-3 DAE).
+"""
+function build_entity_spaces(j::P.RigidBodyJoint, ientity, trians, config)
+    j.method === :multiplier || return Tuple{Symbol,Any,Any}[]
+    config isa PH.TimeDomainConfig && throw(ArgumentError(
+        "RigidBodyJoint :$(j.symbol): method = :multiplier is frequency-domain only; use method = :penalty in the time domain."))
+    vt = j.body_a.fe.vector_type
+    @assert vt == Vector{ComplexF64} "Frequency-domain simulations require complex-valued FE spaces."
+    V = ConstantFESpace(trians[:Ω]; vector_type = vt, field_type = VectorValue{P.num_constraints(j), Float64})
+    return [(j.symbol, V, TrialFESpace(V))]
+end
+
 # ─────────────────────────────────────────────────────────────
 # Main manager function
 # ─────────────────────────────────────────────────────────────

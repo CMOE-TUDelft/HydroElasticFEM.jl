@@ -314,6 +314,7 @@ include("Structures/TensionedEulerBernoulliBeam.jl")
 
 # Rigid bodies (global-DOF entities, not `Structure`s)
 include("Bodies/RigidBody.jl")
+include("Bodies/RigidBodyConnections.jl")
 
 # Coupling weak forms (cross-terms between pairs of entities)
 include("CouplingTerms.jl")
@@ -501,6 +502,8 @@ export AbstractRigidBody, RigidBody, rigid_body_modes, num_modes
 export rigid_body_mass_matrix, rigid_body_displacement
 export generalized_normal, vertical_shape
 export restoring_matrix, hydrostatic_matrix, PrescribedRigidMotion
+export RigidBodySpring, RigidBodyJoint, point_motion_matrix
+export constraint_matrix, num_constraints
 export build_kl_tensor, build_KL_tensor, check_major_symmetry
 export equivalent_beam_rigidity
 export AbstractPotentialFlowBC, RadiationBC, PrescribedInletPotentialBC, DampingZoneBC

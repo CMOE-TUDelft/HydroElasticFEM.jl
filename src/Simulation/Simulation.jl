@@ -417,7 +417,7 @@ end
 include("SimResult.jl")
 include("simulate.jl")
 
-export SimResult, body_motion
+export SimResult, body_motion, joint_reaction
 export simulate
 export build_problem
 export build_frequency_context, build_time_context
