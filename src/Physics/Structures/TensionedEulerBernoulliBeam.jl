@@ -146,7 +146,7 @@ function stiffness_operator(s::TensionedEulerBernoulliBeam, dom::IntegrationDoma
     dΩ = _space_measure(dom, s)
     EI = _weighted(s.EIᵨ, weight)
     T = materialize(_weighted(s.Tᵨ, weight), get_triangulation(v))
-    _eb_bending_stiffness_operator(EI, s.fe.γ, η, v, dom, dΩ) + ∫(T * ∇(v) ⋅ ∇(η))dΩ
+    _eb_bending_stiffness_operator(EI, s.fe.γ, η, v, dom, dΩ, s.space_domain_symbol) + ∫(T * ∇(v) ⋅ ∇(η))dΩ
 end
 
 """

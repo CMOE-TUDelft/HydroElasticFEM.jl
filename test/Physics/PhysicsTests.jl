@@ -53,3 +53,4 @@ end
 @testset "RigidBody spike" include("RigidBodySpikeTests.jl")
 @testset "RigidBody" include("RigidBodyTests.jl")
 @testset "RigidBody connections" include("RigidBodyConnectionTests.jl")
+@testset "Rigid–elastic connections" include("RigidElasticConnectionTests.jl")

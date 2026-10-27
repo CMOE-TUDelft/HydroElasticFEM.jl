@@ -100,7 +100,7 @@ module HydroElasticFEM
   export KirchhoffLovePlate
   export TimoshenkoBeam
   export ResonatorSingle, ResonatorArray, resonator_array
-  export AbstractRigidBody, RigidBody, RigidBodySpring, RigidBodyJoint
+  export AbstractRigidBody, RigidBody, RigidBodySpring, RigidBodyJoint, RigidElasticConnection
   # Physics helper functions
   export build_kl_tensor, build_KL_tensor
   export equivalent_beam_rigidity

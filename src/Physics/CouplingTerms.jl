@@ -395,3 +395,69 @@ function stiffness(ra::ResonatorArray, s::Structure,
     end
     return val
 end
+
+# =========================================================================
+# Resonator ↔ RigidBody coupling
+#
+# Same terms as the resonator ↔ structure coupling, with the host deflection
+# η replaced by the vertical displacement of the body point under the
+# resonator, u_z(x_p) = ξ·U(x_p) (U = `vertical_shape`, independent of the
+# height of x_p).  The resonator point x_p is the `DiracDelta` of a
+# `ResonatorDomain` on the body's wetted surface (its `trian_symbol` is the
+# body's `space_domain_symbol`); for a finite-draft body any wetted point
+# below the attachment point gives the same u_z.
+# =========================================================================
+
+"""
+    attached_resonators(ra::ResonatorArray, b::AbstractRigidBody) -> Vector{ResonatorSingle}
+
+Resonators of `ra` hosted on the wetted surface of the rigid body `b`
+(`r.host_domain_symbol == b.space_domain_symbol`).
+"""
+attached_resonators(ra::ResonatorArray, b::AbstractRigidBody) =
+    filter(r -> r.host_domain_symbol === b.space_domain_symbol, ra.resonators)
+
+has_damping_form(ra::ResonatorArray, b::AbstractRigidBody) = any(r -> r.C != 0, attached_resonators(ra, b))
+has_stiffness_form(ra::ResonatorArray, b::AbstractRigidBody) = any(r -> r.K != 0, attached_resonators(ra, b))
+
+# Coupling terms of spring (or dashpot) coefficient k(r) between each attached
+# resonator q_i and the body:  body equation  −k/ρw (ζ·U)(q_i − ξ·U),
+# resonator equation  −k p_i (ξ·U).
+function _resonator_body_form(ra::ResonatorArray, b::AbstractRigidBody, dom::IntegrationDomains,
+                              coef, x, y)
+    ξ_sym = variable_symbol(b)
+    ξ, ζ = x[ξ_sym], y[ξ_sym]
+    U = vertical_shape(b)
+    î1 = VectorValue(1.0)
+    val = nothing
+    for ri in attached_resonators(ra, b)
+        k = coef(ri)
+        iszero(k) && continue
+        δi = dom[ri.delta_domain_symbol]
+        qi, pi = x[variable_symbol(ri)], y[variable_symbol(ri)]
+        val = _add_contribution(val, (-k / ri.ρw) * δi((ζ ⋅ U) * ((qi ⋅ î1) - (ξ ⋅ U))))
+        val = _add_contribution(val, -k * δi((pi ⋅ î1) * (ξ ⋅ U)))
+    end
+    return val
+end
+
+"""
+    damping(ra::ResonatorArray, b::AbstractRigidBody, dom::IntegrationDomains, x_t, y)
+
+Dashpot coupling between the resonators hosted on the rigid body `b` (see
+[`attached_resonators`](@ref)) and the vertical velocity of the body point
+under each resonator, `ξ̇·U(x_p)` (`U` = [`vertical_shape`](@ref)).
+"""
+damping(ra::ResonatorArray, b::AbstractRigidBody, dom::IntegrationDomains, x_t, y) =
+    _resonator_body_form(ra, b, dom, r -> r.C, x_t, y)
+
+"""
+    stiffness(ra::ResonatorArray, b::AbstractRigidBody, dom::IntegrationDomains, x, y)
+
+Spring coupling between the resonators hosted on the rigid body `b` and the
+vertical displacement of the body point under each resonator, `ξ·U(x_p)`:
+the body feels `K (q − ξ·U) U` (divided by `ρw` like the body forms), the
+resonator `K (ξ·U)`.
+"""
+stiffness(ra::ResonatorArray, b::AbstractRigidBody, dom::IntegrationDomains, x, y) =
+    _resonator_body_form(ra, b, dom, r -> r.K, x, y)

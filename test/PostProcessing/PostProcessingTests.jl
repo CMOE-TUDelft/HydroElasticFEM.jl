@@ -5,3 +5,4 @@ using Test
 @testset "PostProcessing - rigid-body coefficients" include("RigidBodyCoefficientsTests.jl")
 @testset "PostProcessing - finite-draft barge" include("RigidBodyBargeTests.jl")
 @testset "PostProcessing - two boxes with a gap" include("RigidBodyGapTests.jl")
+@testset "PostProcessing - resonators on a rigid body" include("RigidBodyResonatorTests.jl")

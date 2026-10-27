@@ -62,7 +62,7 @@ function _joint_stiffness_form(joints::Vector{JointRotationalSpring}, η, v, dom
 end
 
 """
-    _eb_bending_stiffness_operator(EIᵨ, γ, η, v, dom, dΩ)
+    _eb_bending_stiffness_operator(EIᵨ, γ, η, v, dom, dΩ, domain_symbol = :Γη)
 
 Shared Euler-Bernoulli C/DG bending stiffness operator (bulk + interior-penalty
 skeleton), reused by both [`EulerBernoulliBeam`](@ref) and
@@ -75,22 +75,29 @@ skeleton), reused by both [`EulerBernoulliBeam`](@ref) and
 
 `EIᵨ` may be a `Float64` or a univariate `Function(x) -> Float64`; it is
 materialised on `get_triangulation(v)`. `γ` is the Nitsche/SIP penalty
-parameter (`fe.γ`).
+parameter (`fe.γ`).  The skeleton measure, normal and element size are those
+of the beam's space domain (`Geometry.skeleton_keys(domain_symbol)`), so a
+beam on its own structure domain does not share C/DG facets with other
+structures (or with zero-draft rigid bodies); the global `:dΛη` keys are used
+when the domain has no skeleton data of its own.
 
 # Reference
 [C23] Colomés et al. (2023), Section 3.1, Eq. (16)-(20).
 """
-function _eb_bending_stiffness_operator(EIᵨ, γ::Float64, η, v, dom::IntegrationDomains, dΩ)
+function _eb_bending_stiffness_operator(EIᵨ, γ::Float64, η, v, dom::IntegrationDomains, dΩ,
+                                        domain_symbol::Symbol = :Γη)
     trian = get_triangulation(v)
     EI  = materialize(EIᵨ, trian)
-    h   = dom[:h_η]
-    n_Λ = dom[:n_Λ_η]
+    dΛ_key, n_key, h_key = skeleton_keys(domain_symbol)
+    haskey(dom, dΛ_key) || ((dΛ_key, n_key, h_key) = skeleton_keys(:Γη))
+    h   = dom[h_key]
+    n_Λ = dom[n_key]
 
     ∫(EI * Δ(v) * Δ(η))dΩ +
     ∫(
         -jump(∇(v) ⋅ n_Λ) * mean(EI * Δ(η))
         - mean(EI * Δ(v)) * jump(∇(η) ⋅ n_Λ)
-        + (γ / h) * mean(EI) * jump(∇(v) ⋅ n_Λ) * jump(∇(η) ⋅ n_Λ))dom[:dΛη]
+        + (γ / h) * mean(EI) * jump(∇(v) ⋅ n_Λ) * jump(∇(η) ⋅ n_Λ))dom[dΛ_key]
 end
 
 """
@@ -197,7 +204,7 @@ function stiffness_operator(s::EulerBernoulliBeam, dom::IntegrationDomains, x, y
     v = y[sym]
     dΩ = _space_measure(dom, s)
     EI = _weighted(s.EIᵨ, weight)
-    _eb_bending_stiffness_operator(EI, s.fe.γ, η, v, dom, dΩ)
+    _eb_bending_stiffness_operator(EI, s.fe.γ, η, v, dom, dΩ, s.space_domain_symbol)
 end
 
 """
