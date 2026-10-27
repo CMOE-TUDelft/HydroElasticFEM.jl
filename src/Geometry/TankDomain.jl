@@ -328,7 +328,8 @@ the body is removed with the cells.
 
 The box faces must lie on mesh lines (planes): choose `nx`, `ny` (and `nz`)
 and `map` accordingly.  `build_model` checks the wetted area and errors
-otherwise.
+otherwise.  A box may touch a tank wall (e.g. span the whole width of a 3D
+channel); its faces on the wall are then not wetted.
 
 # Fields
 - `L::Float64`               — length along x
@@ -365,9 +366,21 @@ function _cutout_bounds(b::BodyCutout)
   return b.x₀[1:2], [b.x₀[1] + b.L, b.x₀[2] + b.W], b.x₀[3]
 end
 
-# Wetted area (length in 2D) of a cut-out box.
-_cutout_wetted_area(b::BodyCutout) =
-  b.W === nothing ? b.L + 2b.d : b.L * b.W + 2b.d * (b.L + b.W)
+# Wetted area (length in 2D) of a cut-out box.  Vertical box faces that lie
+# on a tank wall (horizontal tank bounds `lo`, `hi`) are not wetted.
+function _cutout_wetted_area(b::BodyCutout, lo = nothing, hi = nothing)
+  blo, bhi, _ = _cutout_bounds(b)
+  ext = bhi .- blo
+  area = prod(ext)
+  for i in eachindex(ext)
+    side = b.d * prod(ext[j] for j in eachindex(ext) if j != i; init = 1.0)
+    for (bb, tb) in ((blo[i], lo), (bhi[i], hi))
+      on_wall = tb !== nothing && abs(bb - tb[i]) <= 1e-8 * max(1.0, abs(tb[i]))
+      on_wall || (area += side)
+    end
+  end
+  area
+end
 
 """
     TankDomain{D} <: AbstractDomain
@@ -712,7 +725,10 @@ end
 function _cut_bodies(model, cutouts)
   D = num_cell_dims(model)
   vertical(x) = x[D]
-  ztop = maximum(vertical, Gridap.Geometry.get_node_coordinates(model))
+  nodes = Gridap.Geometry.get_node_coordinates(model)
+  ztop = maximum(vertical, nodes)
+  tank_lo = [minimum(x -> x[i], nodes) for i in 1:D-1]
+  tank_hi = [maximum(x -> x[i], nodes) for i in 1:D-1]
   centroid(c) = sum(c) / length(c)
   inside(x, b, tol) = begin
     lo, hi, zs = _cutout_bounds(b)
@@ -740,7 +756,7 @@ function _cut_bodies(model, cutouts)
     dface_to_entity[faces] .= ent
     Gridap.Geometry.add_tag!(labels, String(b.domain_symbol), [ent])
     area = sum(∫(1)Measure(Boundary(cut, tags = String(b.domain_symbol)), 1))
-    expected = _cutout_wetted_area(b)
+    expected = _cutout_wetted_area(b, tank_lo, tank_hi)
     isapprox(area, expected; rtol = 1e-8) || error(
       "BodyCutout :$(b.domain_symbol): wetted area $(area) ≠ $(expected). The box faces " *
       "must lie on mesh lines (planes) of the tank; adjust nx, ny, nz or the box.")

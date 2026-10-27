@@ -43,6 +43,24 @@ reference, which walks through the end-to-end setup:
    `EulerBernoulliBeam.joints`.
 4. Build and solve with `build_problem` / `simulate` as usual.
 
+## Rigid bodies
+
+See the [Rigid Bodies](@ref "Rigid Bodies") guide for the setup.
+
+- `examples/RigidPontoonExample.jl` — a zero-draft pontoon in heave and
+  pitch: `pontoon_raos()` prints its RAOs next to those of a very stiff
+  floating beam (the rigid limit); `pontoon_with_resonators()` adds two
+  resonators and compares the coupled solve with the impedance formula built
+  from the pontoon's added mass, damping and excitation.
+- `examples/TwoBodyExample.jl` — two pontoons: `hinged_pontoons()` (joint
+  reaction, multiplier vs. penalty joint) and `two_body_wec()` (a PTO damper
+  between the pontoons: absorbed power and capture width).
+- `examples/RigidBargeExample.jl` — a finite-draft barge cut out of the
+  tank: `barge_coefficients()` (added mass and damping against an
+  eigenfunction-matching reference, with mesh refinement) and
+  `barge_free_decay()` (time-domain heave decay of a box against the
+  frequency-domain natural frequency and damping).
+
 ## Running the examples
 
 ```julia

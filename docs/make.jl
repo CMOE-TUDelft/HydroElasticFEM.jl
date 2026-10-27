@@ -20,6 +20,7 @@ makedocs(
             "First Simulation"         => "guide/first_simulation.md",
             "Reflection, Transmission & Absorption" => "guide/wave_coefficients.md",
             "Examples"                 => "guide/examples.md",
+            "Rigid Bodies"             => "guide/rigid_bodies.md",
             "Theory"                   => "guide/theory.md",
             "Architecture"             => "guide/architecture.md",
             "Adding a New Structure"   => "guide/adding_structure.md",
@@ -29,6 +30,7 @@ makedocs(
         "API Reference" => [
             "Overview"          => "api/index.md",
             "Physics"           => "api/physics.md",
+            "Rigid Bodies"      => "api/rigid_bodies.md",
             "Geometry"          => "api/geometry.md",
             "Simulation"        => "api/simulation.md",
             "PostProcessing"    => "api/postprocessing.md",

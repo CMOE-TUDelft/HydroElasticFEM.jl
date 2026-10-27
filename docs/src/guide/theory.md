@@ -62,6 +62,60 @@ from a bending-dominated regime ($EI_\rho k^2 \gg T_\rho$, beam-like).
 Point-mass resonators are modelled as locally resonant mass–spring–damper
 systems coupled to the free surface through Dirac-delta functionals.
 
+### Rigid bodies
+
+A rigid body has the generalized displacement $\xi$ (translations $\xi_t$
+and small rotations $\alpha$ about the reference point $x_r$), so that a
+body point moves by
+
+```math
+u(x) = \xi_t + \alpha \times (x - x_r).
+```
+
+On the wetted surface $\Gamma_b$, with $n$ the fluid normal (pointing into
+the body), the normal displacement is $u\cdot n = \xi\cdot N$ with the
+generalized normal $N = (n,\ (x - x_r)\times n)$; in 2D,
+$N = (n_x,\ n_z,\ r_z n_x - r_x n_z)$, $r = x - x_r$.  The body equation
+and the kinematic condition, divided by $\rho_w$, read
+
+```math
+\hat M \ddot\xi + \hat B_{ext}\dot\xi + (\hat C + \hat K_{ext})\xi
+  + \int_{\Gamma_b} \partial_t\phi\, N \,\mathrm{d}\Gamma = 0, \qquad
+\partial_n \phi = \dot\xi\cdot N \ \text{on } \Gamma_b,
+```
+
+with the weak coupling $\int_{\Gamma_b} \big((\zeta\cdot N)\,\partial_t\phi - w\,(\partial_t\xi\cdot N)\big)\,\mathrm{d}\Gamma$, which has the same
+structure as the fluid–structure coupling of the elastic structures (with
+$\eta$ replaced by $\xi\cdot N$).  $M$ is the rigid-body mass matrix about
+$x_r$.  The hydrostatic matrix $C$ follows from the divergence theorem
+applied to the submerged volume, closed by the waterplane, so that only
+wetted-surface integrals are needed: e.g. $\int_{wp} f\,\mathrm{d}A = \int_{\Gamma_b} f\, n_z\,\mathrm{d}\Gamma$ and
+$V = -\int_{\Gamma_b} (z - z_s)\, n_z\,\mathrm{d}\Gamma$ (Newman 1977).
+For a body of zero draft it reduces to
+$\int_{\Gamma_b} g\,(\zeta\cdot N)(\xi\cdot N)\,\mathrm{d}\Gamma$.
+
+The unknown $\xi$ is a vector-valued constant FE field; constant matrices
+are assembled as $\int_{\Gamma_b} \zeta\cdot(A\,\xi)/|\Gamma_b| \,\mathrm{d}\Gamma$.
+
+**Connections.**  The motion of a body point $p$ is $T(p)\,\xi = (u(p), \alpha)$.  A spring/damper between bodies $a$ and $b$ adds
+$(T_a\zeta_a - T_b\zeta_b)^T K\,(T_a\xi_a - T_b\xi_b)$.  A joint imposes
+$H(T_a\xi_a - T_b\xi_b) = 0$, either with a Lagrange multiplier $\lambda$
+(the joint reaction is $-\rho_w\lambda$) or with a penalty $\beta$.  A
+rigid–elastic connection penalizes $\eta - u_z$ and, for a rigid connection,
+$\nabla\eta - \nabla u_z$, at a beam point (2D) or along a plate edge (3D).
+
+**Resonators** on a body act on the vertical displacement under them,
+$u_z(x_p) = \xi\cdot U(x_p)$, exactly as on an elastic structure with $\eta$
+replaced by $\xi\cdot U$.
+
+**Coefficients.**  In the frequency domain the motion splits into the
+diffraction problem (body fixed, excitation $X$) and one radiation problem
+per mode (unit forced motion), which give the added mass and damping from
+$F = (\omega^2 A + i\omega B)\,\xi$.  The time-domain model integrates the
+coupled fluid–body system directly: it is equivalent to the Cummins (1962)
+equation without computing its memory kernel, and, being a volume method,
+has no irregular frequencies.
+
 ## Frequency-domain discretisation
 
 After Fourier transformation (``\partial_t \to -i\omega``), the system
@@ -98,3 +152,5 @@ stored in the assembly context.
 - Colomes, Agarwal et al. — *HydroElasticFEM: a Gridap-based FE solver for
   wave–structure interaction* (in preparation).
 - Donéa & Huerta, *Finite Element Methods for Flow Problems*, Wiley, 2003.
+- Newman, *Marine Hydrodynamics*, MIT Press, 1977 (rigid-body hydrostatics, §6.16).
+- Cummins, *The impulse response function and ship motions*, Schiffstechnik 9, 1962.

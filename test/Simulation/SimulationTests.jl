@@ -16,6 +16,7 @@ include("FESpaceAssemblyTests.jl")
 include("SpectralForcingTests.jl")
 include("ZeroRhsTests.jl")
 include("TimeSchemeTests.jl")
+include("RigidBodyTimeDomainTests.jl")
 
 function _single_frequency_state(; H=0.2, T=5.0, h=10.0, θ=0.0)
   spec = WaveSpec.ContinuousSpectrums.RegularWave(H, T)

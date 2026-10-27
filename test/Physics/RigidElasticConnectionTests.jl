@@ -72,10 +72,19 @@ end
   @test_throws ArgumentError P.RigidElasticConnection(body = body, structure = mem, location = [31.0, 0.0])
   b3 = P.RigidBody(mass = 1.0, inertia = Matrix(1.0I, 3, 3), x_G = [0.0, 0.0, 0.0], hydrostatics = :none)
   @test_throws ArgumentError P.RigidElasticConnection(body = b3, structure = beam, location = [31.0, 0.0])
-  # slope of the vertical displacement: ∂ₓ(ξ_heave − α (x − x_r)) = −α
+  plate3 = P.KirchhoffLovePlate(E = 1.0e6, ν = 0.0, hb = 1.0, fe = _REC_FE, space_domain_symbol = :Γ_s)
+  @test_throws ArgumentError P.RigidElasticConnection(body = b3, structure = plate3, location = [31.0, 0.0, 0.0])
+  @test_throws ArgumentError P.RigidElasticConnection(body = b3, structure = plate3, location = ([1.0, 0.0, 0.0], [1.0, 0.0, 0.0]))
+  @test P.RigidElasticConnection(body = b3, structure = plate3, location = ([1.0, 0.0, 0.0], [1.0, 2.0, 0.0])).location isa Tuple
+  @test_throws ArgumentError P.RigidElasticConnection(body = body, structure = plate3, location = [31.0, 0.0])
+  # horizontal slope of the vertical displacement: ∇(ξ_heave − α (x − x_r)) = (−α, 0),
+  # 3D: ∇(ξ₃ + α_x r_y − α_y r_x) = (−α_y, α_x, 0)
   bf = P.RigidBody(mass = 1.0, inertia = 1.0, x_G = [0.0, 0.0], hydrostatics = :none)
-  @test P.slope_shape(bf)([3.0, 0.0]) == VectorValue(0.0, 0.0, -1.0)
-  @test P.slope_shape(body)([3.0, 0.0]) == VectorValue(0.0, -1.0)
+  @test P.slope_shape(bf)([3.0, 0.0]) == TensorValue{3,2}(0.0, 0.0, -1.0, 0.0, 0.0, 0.0)
+  @test P.slope_shape(body)([3.0, 0.0]) == TensorValue{2,2}(0.0, -1.0, 0.0, 0.0)
+  b3f = P.RigidBody(mass = 1.0, inertia = Matrix(1.0I, 3, 3), x_G = [0.0, 0.0, 0.0], hydrostatics = :none)
+  ξ3 = VectorValue(1.0, 2.0, 3.0, 4.0, 5.0, 6.0)
+  @test ξ3 ⋅ P.slope_shape(b3f)([1.0, 2.0, 0.0]) == VectorValue(-5.0, 4.0, 0.0)
 
   # body–body block = k_t U Uᵀ + k_r S Sᵀ at the connection point
   tank = _rec_tank([(_REC.x0, 6.0, :Γ_s), (_REC.xc, 4.0, :Γ_r)])
@@ -148,4 +157,69 @@ end
   g5 = gap(solve(conn(penalty = 1.0e5)))
   @test g4 / g5 ≈ 10 rtol = 0.05
   @test g4 < 1e-3 * abs(uz(collect(SM.body_motion(res, body)), p.xc))
+end
+
+# --------------------------------------------------------------------------
+# 3D plate edge: a plate (x ∈ [25, 31]) and a zero-draft body ([31, 35]),
+# both spanning the width W = 1 of a 3D channel, connected along the edge
+# x = 31.  With ν = 0 and dy = dx, the y-independent solution equals the 2D
+# one (1D plate + body + point connection) to round-off.
+# --------------------------------------------------------------------------
+@testset "Rigid–elastic connection — 3D plate edge equals the 2D beam end" begin
+  p = _REC
+  ρw, H0, ω = p.ρw, p.H0, p.ω
+  E = 12 * p.EI * ρw                                # D/ρw = E hb³/(12 ρw) = EIᵨ with hb = 1
+  plate(dim; kw...) = P.KirchhoffLovePlate(; E = E, ν = 0.0, hb = 1.0, ρ = ρw, ρb = p.mᵨ * ρw, g = p.g,
+    ambient_dim = dim, manifold_dim = dim - 1, symbol = :η, space_domain_symbol = :Γ_s, fe = _REC_FE, kw...)
+  function fluid(dim)
+    spec = WaveSpec.ContinuousSpectrums.RegularWave(2p.η0, 2π / ω)
+    ds = WaveSpec.SpectralSpreading.DiscreteSpectralSpreading(spec; mess = false)
+    k = WaveSpec.AiryWaves.solve_wavenumber(ω, H0)
+    sea = WaveSpec.AiryWaves.AiryState(ds, WaveSpec.AngularSpreading.DiscreteAngularSpreading(0.0),
+                                       1, 1, [ω], [k], [0.0], H0, 1)
+    ϕI(x) = -im * p.g * p.η0 / ω * cosh(k * (x[end] + H0)) / cosh(k * H0) * exp(im * k * x[1])
+    bcs = [P.RadiationBC(domain = :dΓin), P.RadiationBC(domain = :dΓout),
+           P.PrescribedInletPotentialBC(domain = :dΓin, forcing = x -> -2im * k * ϕI(x), quantity = :traction)]
+    P.PhysicsParameters[
+      P.PotentialFlow(dim = dim, ρw = ρw, g = p.g, sea_state = sea, boundary_conditions = [bcs...], fe = _REC_FE),
+      P.FreeSurface(dim = dim, ρw = ρw, g = p.g, βₕ = 0.5, fe = _REC_FE, space_domain_symbol = :Γκ)]
+  end
+  m, Iyy = ρw * p.mᵨ * 4.0, ρw * p.mᵨ * 4.0^3 / 12
+  cfg = PH.FreqDomainConfig(ω = ω)
+
+  # 2D: 1D plate + body + point connection
+  tank2 = _rec_tank([(p.x0, 6.0, :Γ_s), (p.xc, 4.0, :Γ_r)])
+  pl2 = plate(2)
+  b2 = P.RigidBody(mass = m, inertia = Iyy, x_G = [33.0, 0.0], modes = (:heave, :pitch), ρw = ρw, g = p.g,
+                   symbol = :ξ, space_domain_symbol = :Γ_r, fe = _REC_FE)
+  res2 = SM.simulate(SM.build_problem(tank2, P.PhysicsParameters[fluid(2)..., pl2, b2,
+    P.RigidElasticConnection(body = b2, structure = pl2, location = [p.xc, 0.0])], cfg))
+
+  # 3D: channel of width 1
+  tank3 = G.TankDomain(L = p.LΩ, W = 1.0, H = H0, nx = 60, ny = 1, nz = 4,
+    map = x -> VectorValue(x[1], x[2], x[3] - H0),
+    structure_domains = [G.StructureDomain(L = L, W = 1.0, x₀ = [x0, 0.0, 0.0], domain_symbol = s)
+                         for (x0, L, s) in ((p.x0, 6.0, :Γ_s), (p.xc, 4.0, :Γ_r))])
+  pl3 = plate(3)
+  b3 = P.RigidBody(mass = m, inertia = Diagonal([1.0, Iyy, 1.0]), x_G = [33.0, 0.5, 0.0], modes = (:heave, :pitch),
+                   ρw = ρw, g = p.g, symbol = :ξ, space_domain_symbol = :Γ_r, fe = _REC_FE)
+  edge = ([p.xc, 0.0, 0.0], [p.xc, 1.0, 0.0])
+  res3 = SM.simulate(SM.build_problem(tank3, P.PhysicsParameters[fluid(3)..., pl3, b3,
+    P.RigidElasticConnection(body = b3, structure = pl3, location = edge)], cfg))
+
+  ξ2, ξ3 = collect(SM.body_motion(res2, b2)), collect(SM.body_motion(res3, b3))
+  @test ξ3 ≈ ξ2 rtol = 1e-8
+  xs = collect(range(p.x0, p.xc, length = 7))
+  η2 = res2.solution[res2.fmap[:η]](Point.(xs, 0.0))
+  η3 = res3.solution[res3.fmap[:η]](Point.(xs, 0.3, 0.0))
+  @test η3 ≈ η2 rtol = 1e-8
+  # the 1D plate is the Euler–Bernoulli beam of the 2D tests
+  beam, _ = _rec_parts()
+  res_b = SM.simulate(SM.build_problem(tank2, P.PhysicsParameters[fluid(2)..., beam, b2,
+    P.RigidElasticConnection(body = b2, structure = beam, location = [p.xc, 0.0])], cfg))
+  @test collect(SM.body_motion(res_b, b2)) ≈ ξ2 rtol = 1e-8
+
+  # an edge segment that is not on the plate boundary
+  bad = P.RigidElasticConnection(body = b3, structure = pl3, location = ([30.5, 0.0, 0.0], [30.5, 1.0, 0.0]))
+  @test_throws ErrorException SM.simulate(SM.build_problem(tank3, P.PhysicsParameters[fluid(3)..., pl3, b3, bad], cfg))
 end

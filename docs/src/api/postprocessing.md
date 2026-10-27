@@ -40,3 +40,14 @@ HydroElasticFEM.PostProcessing.energy_flux
 HydroElasticFEM.PostProcessing.absorption_from_dissipated_power
 HydroElasticFEM.PostProcessing.resonator_dissipated_power
 ```
+
+## Rigid-body hydrodynamic coefficients
+
+```@docs
+HydroElasticFEM.PostProcessing.hydrodynamic_force
+HydroElasticFEM.PostProcessing.excitation_force
+HydroElasticFEM.PostProcessing.solve_radiation
+HydroElasticFEM.PostProcessing.radiation_coefficients
+HydroElasticFEM.PostProcessing.rigid_body_response
+HydroElasticFEM.PostProcessing.rigid_body_dissipated_power
+```

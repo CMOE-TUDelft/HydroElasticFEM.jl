@@ -28,6 +28,10 @@ _meas(dom, key) = sum(∫(1.0)dom[key])
   @test b.domain_symbol == :Γ_b && b.W === nothing
   @test G._cutout_wetted_area(b) ≈ 3.0
   @test G._cutout_wetted_area(G.BodyCutout(L = 2.0, W = 1.0, d = 0.5, x₀ = [0.0, 0.0, 0.0])) ≈ 2.0 + 3.0
+  # faces on a tank wall are not wetted (box spanning a channel 0 ≤ y ≤ 1)
+  @test G._cutout_wetted_area(G.BodyCutout(L = 2.0, W = 1.0, d = 0.5, x₀ = [3.0, 0.0, 0.0]),
+                              [0.0, 0.0], [8.0, 1.0]) ≈ 2.0 + 2 * 0.5 * 1.0
+  @test G._cutout_wetted_area(_box2(), [0.0], [8.0]) ≈ 3.0
   @test_throws AssertionError G.BodyCutout(L = -1.0, d = 0.5, x₀ = [3.0, 0.0])
   @test_throws AssertionError G.BodyCutout(L = 1.0, d = 0.0, x₀ = [3.0, 0.0])
   @test_throws AssertionError G.BodyCutout(L = 1.0, d = 0.5, x₀ = [3.0, 0.0, 0.0])            # 3D needs W
@@ -100,4 +104,9 @@ end
   @test _meas(dom, :dΓlateral) ≈ 2 * 16.0
   @test sum(∫(dom[:nΓ_b] ⋅ VectorValue(0.0, 0.0, 1.0))dom[:dΓ_b]) ≈ 4.0
   @test_throws ErrorException G.build_model(_bc_tank3(body_cutouts = [G.BodyCutout(L = 2.0, W = 1.7, d = 0.5, x₀ = [3.0, 1.0, 0.0])]))
+  # box spanning the whole width: no wetted faces on the lateral walls
+  bw = G.BodyCutout(L = 2.0, W = 4.0, d = 0.5, x₀ = [3.0, 0.0, 0.0])
+  _, domw = _bc_domains(_bc_tank3(body_cutouts = [bw]))
+  @test _meas(domw, :dΓ_b) ≈ 8.0 + 2 * 0.5 * 4.0
+  @test _meas(domw, :dΓlateral) ≈ 2 * (16.0 - 1.0)
 end

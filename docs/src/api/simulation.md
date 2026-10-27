@@ -14,6 +14,8 @@ HydroElasticFEM.Simulation.build_problem
 HydroElasticFEM.Simulation.simulate
 HydroElasticFEM.Simulation.SimResult
 HydroElasticFEM.Simulation.HEFEM_Problem
+HydroElasticFEM.Simulation.body_motion
+HydroElasticFEM.Simulation.joint_reaction
 ```
 
 ## FE-space assembly
@@ -26,6 +28,7 @@ HydroElasticFEM.Simulation.FESpaceAssembly
 HydroElasticFEM.Simulation.FESpaceAssembly.build_fe_spaces
 HydroElasticFEM.Simulation.FESpaceAssembly.build_test_fe_space
 HydroElasticFEM.Simulation.FESpaceAssembly.build_trial_fe_space
+HydroElasticFEM.Simulation.FESpaceAssembly.build_entity_spaces
 ```
 
 ## FE-operator construction

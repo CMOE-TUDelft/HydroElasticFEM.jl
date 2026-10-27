@@ -50,6 +50,44 @@ wave gauges,"
 Least-squares generalization of the Goda & Suzuki method to `N > 3` gauges,
 used by the `PostProcessing` module.
 
+## Rigid-body references
+
+### Newman (1977)
+J. N. Newman, *Marine Hydrodynamics*, MIT Press, 1977.
+
+Rigid-body equations of motion and the hydrostatic restoring matrix
+(§6.16) used by [`HydroElasticFEM.Physics.hydrostatic_matrix`](@ref).
+
+### Cummins (1962)
+W. E. Cummins, "The impulse response function and ship motions,"
+*Schiffstechnik*, 9:101-109, 1962.
+
+Time-domain equation of a floating body; the monolithic time-domain model is
+equivalent to it without computing the memory kernel.
+
+### Zheng, You & Shen (2004)
+Y. H. Zheng, Y. G. You, and Y. M. Shen,
+"On the radiation and diffraction of water waves by a rectangular buoy,"
+*Ocean Engineering*, 31:1063-1082, 2004.
+
+Matched eigenfunction expansion for a 2D box in finite depth, reimplemented
+in `test/PostProcessing/BoxEigenfunctionReference.jl` as the reference of the
+barge benchmark.
+
+### Molin (2001)
+B. Molin, "On the piston and sloshing modes in moonpools,"
+*Journal of Fluid Mechanics*, 430:27-50, 2001.
+DOI: [10.1017/S0022112000002871](https://doi.org/10.1017/S0022112000002871)
+
+Piston-mode resonance of the gap between two boxes (order-of-magnitude
+check in `test/PostProcessing/RigidBodyGapTests.jl`).
+
+### Yeung (1981)
+R. W. Yeung, "Added mass and damping of a vertical cylinder in finite-depth
+waters," *Applied Ocean Research*, 3(3):119-133, 1981.
+
+Planned 3D benchmark (truncated vertical cylinder); needs curved-body meshes.
+
 ## Software dependencies
 
 - **Gridap.jl**: F. Verdugo and S. Badia, "The software design of Gridap:
