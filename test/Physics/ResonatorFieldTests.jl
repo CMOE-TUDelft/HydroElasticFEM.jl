@@ -14,8 +14,8 @@ import HydroElasticFEM.Simulation.FEOperators as FO
 #     Eliminating q gives the beam the effective mass density (normalised,
 #     time factor e^{−iωt})
 #       m_eff = mᵨ + (nM/ρw)(K − iωC)/(K − iωC − ω²M),
-#     so k(ω) is the root of (g + EIᵨk⁴ − m_eff ω²) k tanh(kH) = ω²; without
-#     damping, ω must lie on one of the closed-form branches ω±(k)
+#     so k(ω) is the root of (g + EIᵨk⁴ − m_eff ω²) k tanh(kH) = ω².
+#     Without damping, ω must lie on one of the closed-form branches ω±(k)
 #     (dispersion_theory.tex, eq:omega_k_x_closed_form). The FE wavenumber
 #     is read from equally spaced deflection samples (as in
 #     StructuralDampingZoneDispersionTests.jl).
@@ -27,7 +27,8 @@ import HydroElasticFEM.Simulation.FEOperators as FO
 
 const _RF = (g=9.81, H=5.0, m=0.01, EI=49.0, ω=2.0, ρw=1025.0)
 
-_rf_fe(; kw...) = PH.FESpaceConfig(; order=2, vector_type=Vector{ComplexF64}, kw...)
+_rf_fe(; kw...) =
+  PH.FESpaceConfig(; order=2, vector_type=Vector{ComplexF64}, kw...)
 
 function _rf_field(; μ=0.5, ωr=2.5, ζ=0.0, n=1.0, kw...)
   M = μ * _RF.ρw / n
@@ -80,7 +81,8 @@ function _rf_channel(extra; λ, n_wavelengths, per_wavelength, ny=8,
     P.PotentialFlow(g=g, fe=_rf_fe(), boundary_conditions=[inlet]),
     P.EulerBernoulliBeam(L=L, mᵨ=m, EIᵨ=EI, g=g, fe=_rf_fe(γ=6.0))]
   isnothing(extra) || push!(physics, extra)
-  result = SM.simulate(SM.build_problem(tank, physics, SM.FreqDomainConfig(ω=ω)))
+  result = SM.simulate(
+    SM.build_problem(tank, physics, SM.FreqDomainConfig(ω=ω)))
   return result, L
 end
 
@@ -101,10 +103,11 @@ end
     @test P.has_damping_form(rf) && !P.has_rhs_form(rf)
     @test !P.has_damping_form(_rf_field())
     @test P.effective_mass_density(rf, 0.0) ≈ 0.5            # ω → 0: rigid
-    @test abs(P.effective_mass_density(rf, 1e5)) < 1e-5      # ω → ∞: decoupled
+    @test abs(P.effective_mass_density(rf, 1e5)) < 1e-5  # ω → ∞: decoupled
     beam = P.EulerBernoulliBeam(L=1.0, mᵨ=1.0, EIᵨ=1.0)
     @test P.hosts(rf, beam) && P.has_stiffness_form(rf, beam)
-    @test !P.hosts(P.ResonatorField(M=1.0, K=1.0, space_domain_symbol=:Γ_a), beam)
+    other = P.ResonatorField(M=1.0, K=1.0, space_domain_symbol=:Γ_a)
+    @test !P.hosts(other, beam)
     @test !P.has_stiffness_form(beam, rf)                     # ordered pair
     # graded population
     rg = P.ResonatorField(M=1.0, K=x -> 4.0, n=x -> 2.0, ρw=1.0)
@@ -159,8 +162,9 @@ end
                                     PH.TimeDomainConfig())
     U = X(0.0)
     fm(u) = FO.FieldMap(u, fmap)
-    Kf = assemble_matrix((x, y) -> P.stiffness(rf, dom, fm(x), fm(y)) +
-                                   P.stiffness(rf, beam, dom, fm(x), fm(y)), U, Y)
+    Kf = assemble_matrix(
+      (x, y) -> P.stiffness(rf, dom, fm(x), fm(y)) +
+                P.stiffness(rf, beam, dom, fm(x), fm(y)), U, Y)
     Cf = assemble_matrix((x, y) -> P.damping(rf, dom, fm(x), fm(y)) +
                                    P.damping(rf, beam, dom, fm(x), fm(y)), U, Y)
     Mf = assemble_matrix((x, y) -> P.mass(rf, dom, fm(x), fm(y)), U, Y)
@@ -219,11 +223,13 @@ end
     rf = P.ResonatorField(M=100.0, K=500.0, C=5.0, n=2.0, fe=fe)
     inlet = P.PrescribedInletPotentialBC(domain=:dΓin, quantity=:traction,
                                          forcing=(t -> (x -> 0.1 * sin(2t))))
-    physics = P.PhysicsParameters[P.PotentialFlow(fe=fe, boundary_conditions=[inlet]),
-                                  P.FreeSurface(fe=fe), mem, rf]
+    physics = P.PhysicsParameters[
+      P.PotentialFlow(fe=fe, boundary_conditions=[inlet]),
+      P.FreeSurface(fe=fe), mem, rf]
     @test count(p -> p[1] === rf, SM.detect_couplings(physics)) == 1
     cfg = PH.TimeDomainConfig(t₀=0.0, tf=0.5)
-    tc = PH.TimeConfig(Δt=0.1, tf=0.5, u0=zeros(4), u0t=zeros(4), u0tt=zeros(4))
+    tc = PH.TimeConfig(Δt=0.1, tf=0.5, u0=zeros(4), u0t=zeros(4),
+                       u0tt=zeros(4))
     prob = SM.build_problem(tank, physics, cfg; tconfig=tc)
     qmax = 0.0
     res = SM.simulate(prob, tc)
@@ -242,16 +248,17 @@ end
     dx = L / nx
     hb = 0.01
     rf = _rf_field(ζ=0.05)
-    inlet = P.PrescribedInletPotentialBC(domain=:dΓin, quantity=:normal_gradient,
-                                         forcing=x -> 1.0 + 0im)
+    inlet = P.PrescribedInletPotentialBC(
+      domain=:dΓin, quantity=:normal_gradient, forcing=x -> 1.0 + 0im)
     xs = collect(range(0.3λ, L, length=15))
 
     tank2 = G.TankDomain(L=L, H=H, nx=nx, ny=nz,
       structure_domains=[G.StructureDomain(L=L, x₀=[0.0, H])])
     beam = P.EulerBernoulliBeam(L=L, mᵨ=m, EIᵨ=EI, g=g, fe=_rf_fe(γ=6.0))
     r2 = SM.simulate(SM.build_problem(tank2,
-      P.PhysicsParameters[P.PotentialFlow(g=g, fe=_rf_fe(),
-                                          boundary_conditions=[inlet]), beam, rf],
+      P.PhysicsParameters[
+        P.PotentialFlow(g=g, fe=_rf_fe(), boundary_conditions=[inlet]),
+        beam, rf],
       SM.FreqDomainConfig(ω=ω)))
     v2 = ComplexF64[r2.solution[r2.fmap[:q]](Point(x, H)) for x in xs]
 
@@ -260,8 +267,9 @@ end
     plate = P.KirchhoffLovePlate(E=12 * EI / hb^3, ν=0.0, hb=hb, ρ=1.0,
                                  ρb=m / hb, g=g, fe=_rf_fe(γ=6.0))
     r3 = SM.simulate(SM.build_problem(tank3,
-      P.PhysicsParameters[P.PotentialFlow(g=g, dim=3, fe=_rf_fe(),
-                                          boundary_conditions=[inlet]), plate, rf],
+      P.PhysicsParameters[
+        P.PotentialFlow(g=g, dim=3, fe=_rf_fe(), boundary_conditions=[inlet]),
+        plate, rf],
       SM.FreqDomainConfig(ω=ω)))
     q3 = r3.solution[r3.fmap[:q]]
     v3 = ComplexF64[q3(Point(x, dx / 2, H)) for x in xs]

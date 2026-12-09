@@ -119,6 +119,7 @@ HydroElasticFEM.Physics.damping_zones
 
 ```@docs
 HydroElasticFEM.Physics.ResonatorSingle
+HydroElasticFEM.Physics.ResonatorArray
 HydroElasticFEM.Physics.resonator_array
 HydroElasticFEM.Physics.attached_resonators
 ```

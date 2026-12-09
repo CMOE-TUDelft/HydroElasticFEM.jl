@@ -16,9 +16,12 @@ Weak forms, normalised by the fluid density `ρw` like the structural forms
 
 ```math
 \\begin{aligned}
-m(\\ddot q, \\xi) &= \\int_{\\Gamma} \\frac{n M}{\\rho_w} \\, \\ddot q \\, \\xi \\, \\mathrm{d}\\Gamma \\\\
-c(\\dot q, \\dot\\eta; \\xi, v) &= \\int_{\\Gamma} \\frac{n C}{\\rho_w} (\\dot q - \\dot\\eta)(\\xi - v) \\, \\mathrm{d}\\Gamma \\\\
-k(q, \\eta; \\xi, v) &= \\int_{\\Gamma} \\frac{n K}{\\rho_w} (q - \\eta)(\\xi - v) \\, \\mathrm{d}\\Gamma
+m(\\ddot q, \\xi) &= \\int_{\\Gamma} \\frac{n M}{\\rho_w}
+  \\, \\ddot q \\, \\xi \\, \\mathrm{d}\\Gamma \\\\
+c(\\dot q, \\dot\\eta; \\xi, v) &= \\int_{\\Gamma} \\frac{n C}{\\rho_w}
+  (\\dot q - \\dot\\eta)(\\xi - v) \\, \\mathrm{d}\\Gamma \\\\
+k(q, \\eta; \\xi, v) &= \\int_{\\Gamma} \\frac{n K}{\\rho_w}
+  (q - \\eta)(\\xi - v) \\, \\mathrm{d}\\Gamma
 \\end{aligned}
 ```
 
@@ -39,18 +42,19 @@ in 3D) corresponds to `n = 1/a` (`1/a²`). The field enters the same
 ready (no extra forcing form).
 
 # Fields
-- `M`, `K`, `C` — mass [kg], stiffness [N/m] and viscous damping [N·s/m] of
-  one resonator; each a number or a function `x -> value` (graded
-  populations). `C` defaults to 0.
+- `M` — mass [kg] of one resonator; a number or function `x -> value`.
+- `K` — stiffness [N/m] of one resonator; a number or function `x -> value`.
+- `C` — viscous damping [N·s/m] of one resonator; default 0. A number or
+  function `x -> value`.
 - `n` — number density [1/m or 1/m²]: a number or a function `x -> n(x)`;
   default 1.
 - `ρw::Float64` — fluid density [kg/m³]; default 1025.
 - `symbol::Symbol` — field unknown; default `:q`.
 - `space_domain_symbol::Symbol` — triangulation of the field, and the
   host-structure selector; default `:Γη`.
-- `fe::FESpaceConfig` — FE space of `q`. Only `L²` products of `q` appear, so
-  a continuous Lagrangian space of the host's order is a good choice (no
-  Dirichlet tags needed).
+- `fe::FESpaceConfig` — FE space of `q`; default `FESpaceConfig()`. Only `L²`
+  products of `q` appear, so a continuous Lagrangian space of the host's order
+  is a good choice (no Dirichlet tags needed).
 
 # Example
 ```julia
@@ -62,27 +66,27 @@ physics = PhysicsParameters[PotentialFlow(...), beam, res]
 See also: [`ResonatorArray`](@ref), [`effective_mass_density`](@ref)
 """
 @with_kw struct ResonatorField <: PhysicsParameters
-    M::Union{Real,Function}
-    K::Union{Real,Function}
-    C::Union{Real,Function} = 0.0
-    n::Union{Real,Function} = 1.0
-    ρw::Float64 = 1025.0
-    symbol::Symbol = :q
-    space_domain_symbol::Symbol = :Γη
-    fe::FESpaceConfig = FESpaceConfig()
+  M::Union{Real,Function}
+  K::Union{Real,Function}
+  C::Union{Real,Function} = 0.0
+  n::Union{Real,Function} = 1.0
+  ρw::Float64 = 1025.0
+  symbol::Symbol = :q
+  space_domain_symbol::Symbol = :Γη
+  fe::FESpaceConfig = FESpaceConfig()
 end
 
 variable_symbol(rf::ResonatorField) = rf.symbol
 
 function print_parameters(rf::ResonatorField)
-    _str(p) = p isa Function ? "x -> …" : @sprintf("%.4f", p)
-    @printf("\n[MSG] Resonator Field Properties:\n")
-    @printf("[VAL] M = %s kg\n", _str(rf.M))
-    @printf("[VAL] K = %s N/m\n", _str(rf.K))
-    @printf("[VAL] C = %s Ns/m\n", _str(rf.C))
-    @printf("[VAL] n = %s 1/m^d\n", _str(rf.n))
-    @printf("[VAL] space_domain_symbol = %s\n", rf.space_domain_symbol)
-    println()
+  _str(p) = p isa Function ? "x -> …" : @sprintf("%.4f", p)
+  @printf("\n[MSG] Resonator Field Properties:\n")
+  @printf("[VAL] M = %s kg\n", _str(rf.M))
+  @printf("[VAL] K = %s N/m\n", _str(rf.K))
+  @printf("[VAL] C = %s Ns/m\n", _str(rf.C))
+  @printf("[VAL] n = %s 1/m^d\n", _str(rf.n))
+  @printf("[VAL] space_domain_symbol = %s\n", rf.space_domain_symbol)
+  println()
 end
 
 """
@@ -90,13 +94,14 @@ end
 
 Added dynamic mass per unit structure measure, divided by `ρw`, that the
 field contributes to its host at angular frequency `ω` (time factor
-``e^{-i\\omega t}``): ``n M (K - i\\omega C) / (\\rho_w (K - i\\omega C - \\omega^2 M))``.
+``e^{-i\\omega t}``):
+``n M (K - i\\omega C) / (\\rho_w (K - i\\omega C - \\omega^2 M))``.
 `x` is needed only when a parameter is a function of position.
 """
 function effective_mass_density(rf::ResonatorField, ω, x=nothing)
-    M, K, C, n = (_rf_eval(p, x) for p in (rf.M, rf.K, rf.C, rf.n))
-    Kc = K - im * ω * C
-    return n * M / rf.ρw * Kc / (Kc - ω^2 * M)
+  M, K, C, n = (_rf_eval(p, x) for p in (rf.M, rf.K, rf.C, rf.n))
+  Kc = K - im * ω * C
+  return n * M / rf.ρw * Kc / (Kc - ω^2 * M)
 end
 
 _rf_eval(p::Real, x) = p
@@ -106,17 +111,17 @@ _rf_iszero(p) = p isa Real && iszero(p)
 
 # n·p/ρw as a number, or as a CellField on `trian` if any factor depends on x.
 function _rf_coefficient(rf::ResonatorField, p, trian)
-    if rf.n isa Real && p isa Real
-        return Float64(rf.n * p / rf.ρw)
-    end
-    return CellField(x -> _rf_eval(rf.n, x) * _rf_eval(p, x) / rf.ρw, trian)
+  if rf.n isa Real && p isa Real
+    return Float64(rf.n * p / rf.ρw)
+  end
+  return CellField(x -> _rf_eval(rf.n, x) * _rf_eval(p, x) / rf.ρw, trian)
 end
 
 function _rf_self_form(rf::ResonatorField, p, dom::IntegrationDomains, x, y)
-    sym = variable_symbol(rf)
-    q, ξ = x[sym], y[sym]
-    c = _rf_coefficient(rf, p, get_triangulation(ξ))
-    ∫(c * q * ξ)_space_measure(dom, rf)
+  sym = variable_symbol(rf)
+  q, ξ = x[sym], y[sym]
+  c = _rf_coefficient(rf, p, get_triangulation(ξ))
+  ∫(c * q * ξ)_space_measure(dom, rf)
 end
 
 """
@@ -125,7 +130,7 @@ end
 Resonator inertia `∫ n M/ρw q̈ ξ dΓ`.
 """
 mass(rf::ResonatorField, dom::IntegrationDomains, x_tt, y) =
-    _rf_self_form(rf, rf.M, dom, x_tt, y)
+  _rf_self_form(rf, rf.M, dom, x_tt, y)
 
 """
     damping(rf::ResonatorField, dom, x_t, y)
@@ -133,7 +138,7 @@ mass(rf::ResonatorField, dom::IntegrationDomains, x_tt, y) =
 Dashpot, resonator-only part `∫ n C/ρw q̇ ξ dΓ`.
 """
 damping(rf::ResonatorField, dom::IntegrationDomains, x_t, y) =
-    _rf_self_form(rf, rf.C, dom, x_t, y)
+  _rf_self_form(rf, rf.C, dom, x_t, y)
 
 """
     stiffness(rf::ResonatorField, dom, x, y)
@@ -141,7 +146,7 @@ damping(rf::ResonatorField, dom::IntegrationDomains, x_t, y) =
 Spring, resonator-only part `∫ n K/ρw q ξ dΓ`.
 """
 stiffness(rf::ResonatorField, dom::IntegrationDomains, x, y) =
-    _rf_self_form(rf, rf.K, dom, x, y)
+  _rf_self_form(rf, rf.K, dom, x, y)
 
 has_mass_form(::ResonatorField) = true
 has_damping_form(rf::ResonatorField) = !_rf_iszero(rf.C)
