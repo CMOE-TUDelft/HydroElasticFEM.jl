@@ -6,6 +6,8 @@ Implemented one independently referenced static membrane verification case
 and registered it in `test/runtests.jl`. The case checks the assembled
 membrane stiffness and distributed-load path; it does not verify fluid
 coupling, transient behavior, or higher-dimensional membranes.
+Implementation and initial handover were committed as `8dc460b`
+(`Add membrane manufactured-solution verification`).
 
 Changed files:
 
