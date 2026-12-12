@@ -52,6 +52,37 @@ end
     @test rt2.T ≈ rt.T
 end
 
+@testset "reflection_transmission_coefficients — pure component phases" begin
+    k = 0.31
+    η0 = 0.25
+
+    for (name, R_true, T_true) in (
+        ("pure incident/no scattering", 0.0 + 0im, 1.0 + 0im),
+        ("reflection only", 0.6 * cis(1.1), 0.0 + 0im),
+        ("phase-shifted transmission", 0.0 + 0im, 0.75 * cis(-0.65)),
+    )
+        xs_in = [0.0, 1.7, 4.1, 7.9]
+        xs_out = [30.0, 31.7, 34.1, 37.9]
+        vals_in = [
+            η0 * exp(im * k * x) + R_true * η0 * exp(-im * k * x)
+            for x in xs_in
+        ]
+        vals_out = [T_true * η0 * exp(im * k * x) for x in xs_out]
+
+        rt = PP.reflection_transmission_coefficients(
+            xs_in, vals_in, xs_out, vals_out, k; η0=η0,
+        )
+        @test isapprox(rt.R, R_true; atol=1e-9)
+        @test isapprox(rt.T, T_true; atol=1e-9)
+        @test isapprox(rt.k, k; rtol=eps())
+        @test isapprox(
+            rt.A,
+            1 - abs2(R_true) - abs2(T_true);
+            atol=1e-9,
+        )
+    end
+end
+
 @testset "reflection_transmission_coefficients — energy-conserving case" begin
     # |R|^2 + |T|^2 = 1 exactly by construction ⇒ A should be ≈ 0.
     k = 0.15

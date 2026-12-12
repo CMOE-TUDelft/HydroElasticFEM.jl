@@ -25,6 +25,70 @@ import HydroElasticFEM.PostProcessing as PP
     @test isapprox(fit2.B, B0; atol=1e-9)
 end
 
+@testset "fit_wave_components — analytic component cases" begin
+    k = 0.27
+    xs = [3.0, 7.4, 12.1, 18.8, 24.6]
+
+    cases = (
+        (
+            name = "pure incident",
+            A = 0.8 * cis(0.35),
+            B = 0.0 + 0im,
+        ),
+        (
+            name = "pure reflected",
+            A = 0.0 + 0im,
+            B = 0.45 * cis(-1.20),
+        ),
+        (
+            name = "pure transmitted",
+            A = 1.1 * cis(0.8),
+            B = 0.0 + 0im,
+        ),
+        (
+            name = "zero amplitude",
+            A = 0.0 + 0im,
+            B = 0.0 + 0im,
+        ),
+    )
+
+    for case in cases
+        vals = [case.A * exp(im * k * x) + case.B * exp(-im * k * x) for x in xs]
+        fit = PP.fit_wave_components(xs, vals, k)
+        @test isapprox(fit.A, case.A; atol=1e-9)
+        @test isapprox(fit.B, case.B; atol=1e-9)
+        @test fit.residual < 1e-10
+        @test fit.k == k
+    end
+end
+
+@testset "fit_wave_components — mixed-frequency and wrong-k diagnostics" begin
+    k_fit = 0.30
+    k_mixed = 0.42
+    xs = [1.0, 4.2, 8.6, 13.1, 19.7]
+    vals = [
+        0.7 * cis(0.2) * exp(im * k_fit * x) +
+        0.3 * cis(-0.7) * exp(im * k_mixed * x)
+        for x in xs
+    ]
+
+    fit = PP.fit_wave_components(xs, vals, k_fit)
+    reconstructed = [
+        fit.A * exp(im * k_fit * x) + fit.B * exp(-im * k_fit * x)
+        for x in xs
+    ]
+    @test fit.residual > 1e-3
+    @test norm(reconstructed - vals) / norm(vals) ≈ fit.residual rtol=1e-10
+
+    vals_wrong_k = [
+        1.0 * cis(0.4) * exp(im * k_fit * x) +
+        0.2 * cis(-0.9) * exp(-im * k_fit * x)
+        for x in xs
+    ]
+    fit_wrong_k = PP.fit_wave_components(xs, vals_wrong_k, k_mixed)
+    @test fit_wrong_k.residual > 1e-2
+end
+
 @testset "fit_wave_components — degenerate spacing is flagged via cond" begin
     k = 0.35
     Lhalf = π / k   # spacing at exactly Lwave/2 is the classic degeneracy
