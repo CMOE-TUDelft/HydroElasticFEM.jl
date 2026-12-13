@@ -5,8 +5,7 @@
 - Verification commit: `5b6eadc` (`test: verify transient integration schemes`).
 - Its changed files are `test/Simulation/TimeSchemeTests.jl` and `NEWS.md`.
 - Evidence-classification follow-up: the `simulate` consistency label and the
-  derived `ρ∞=1` generalized-α energy case are additional local changes
-  pending their own commit.
+  derived `ρ∞=1` generalized-α energy case are included in commit `872c1f6`.
 - The existing `test/Simulation/SimulationTests.jl` includes
   `TimeSchemeTests.jl`; no registration change was needed.
 - No production code was changed.
