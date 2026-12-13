@@ -41,6 +41,44 @@ import HydroElasticFEM.Geometry as G
     @test fe3.dirichlet_tags == "boundary"
   end
 
+  @testset "Tiny constrained FE space and invalid inputs" begin
+    model = CartesianDiscreteModel((0., 2.), (2,))
+    trians = G.TankTriangulations(Dict(:Ω => Interior(model)))
+    fe = PH.FESpaceConfig(
+      order=1, dirichlet_tags="boundary", dirichlet_value=3.0)
+    mem = P.Membrane(L=2., mᵨ=2., Tᵨ=3., g=4., fe=fe,
+      space_domain_symbol=:Ω)
+    X, Y, fmap = FEA.build_fe_spaces([mem], trians, PH.FreqDomainConfig())
+    @test fmap == Dict(:η_m => 1)
+    @test num_free_dofs(Y) == 1
+    @test num_free_dofs(X) == 1
+    ids = Gridap.FESpaces.get_cell_dof_ids(Y[1])
+    @test sort([count(>(0), cell) for cell in ids]) == [1, 1]
+    @test sort([count(<(0), cell) for cell in ids]) == [1, 1]
+
+    dom = G.IntegrationDomains(dΩ=Measure(trians[:Ω], 2))
+    a(x, y) = P.stiffness(mem, dom, FO.FieldMap(x, fmap),
+      FO.FieldMap(y, fmap))
+    l(y) = ∫(0.0 * y[1])dom[:dΩ]
+    op = AffineFEOperator(a, l, X, Y)
+    # K = 3*[1 -1; -1 1] + 4/6*[2 1; 1 2] per cell.
+    @test Matrix(get_matrix(op)) ≈ reshape([26 / 3], 1, 1) atol=1e-12
+    @test get_vector(op) ≈ [14.] atol=1e-12
+    uh = FEFunction(X, ComplexF64[4])
+    @test sort(real.(Gridap.FESpaces.get_dirichlet_dof_values(uh[1]))) ==
+      [3., 3.]
+
+    wrong_domain = P.Membrane(L=2., mᵨ=2., Tᵨ=3.,
+      space_domain_symbol=:missing)
+    @test_throws KeyError FEA.build_fe_spaces(
+      [wrong_domain], trians, PH.FreqDomainConfig())
+    real_fe = P.PotentialFlow(fe=PH.FESpaceConfig(vector_type=Vector{Float64}))
+    @test_throws AssertionError FEA.build_fe_spaces(
+      [real_fe], trians, PH.FreqDomainConfig())
+    @test_throws ArgumentError FEA.build_fe_spaces(
+      Any[42], trians, PH.FreqDomainConfig())
+  end
+
   # -----------------------------------------------------------------------
   # Entity fe field backward compatibility
   # -----------------------------------------------------------------------
@@ -234,4 +272,22 @@ import HydroElasticFEM.Geometry as G
     @test nnz(A) > 0
   end
 
+end
+
+@testset "Mixed-order field ordering" begin
+  model = CartesianDiscreteModel((0., 2.), (2,))
+  trians = G.TankTriangulations(Dict(:Ω => Interior(model)))
+  beam = P.TimoshenkoBeam(
+    E=10., ν=0.25, h_beam=0.2, b_beam=1., ρ_s=2.,
+    tangent=VectorValue(1.), space_domain_symbol=:Ω)
+  fluid = P.PotentialFlow(space_domain_symbol=:Ω)
+  X, Y, fmap = FEA.build_fe_spaces(
+    [beam, fluid], trians, PH.FreqDomainConfig())
+  @test fmap == Dict(:w => 1, :θ => 2, :ϕ => 3)
+  @test [num_free_dofs(V) for V in Y.spaces] == [5, 3, 3]
+  @test num_free_dofs(X) == 11
+  xw = real.(get_free_dof_values(interpolate(x -> x[1], Y[1])))
+  xθ = real.(get_free_dof_values(interpolate(x -> x[1], Y[2])))
+  @test sort(xw) == [0., 0.5, 1., 1.5, 2.]
+  @test sort(xθ) == [0., 1., 2.]
 end

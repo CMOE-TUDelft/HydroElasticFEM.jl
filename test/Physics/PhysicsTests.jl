@@ -51,3 +51,4 @@ end
 @testset "PlateConnection" include("PlateConnectionTests.jl")
 @testset "KirchhoffLovePlate line joints" include("KirchhoffLovePlateJointTests.jl")
 @testset "TimoshenkoBeam" include("TimoshenkoBeamTests.jl")
+@testset "Independent operators" include("IndependentOperatorTests.jl")

@@ -36,6 +36,7 @@ using Test
   # ==========================================================================
 
   include("Verification/MembraneManufacturedSolutionTests.jl")
+  include("Verification/PotentialFlowAirySolutionTests.jl")
 
   # ==========================================================================
   # Time-domain solvers

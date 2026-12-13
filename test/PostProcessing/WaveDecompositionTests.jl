@@ -26,67 +26,49 @@ import HydroElasticFEM.PostProcessing as PP
 end
 
 @testset "fit_wave_components — analytic component cases" begin
-    k = 0.27
-    xs = [3.0, 7.4, 12.1, 18.8, 24.6]
+    tol = POSTPROCESSING_BENCHMARK_MANIFEST.tolerance
 
-    cases = (
-        (
-            name = "pure incident",
-            A = 0.8 * cis(0.35),
-            B = 0.0 + 0im,
-        ),
-        (
-            name = "pure reflected",
-            A = 0.0 + 0im,
-            B = 0.45 * cis(-1.20),
-        ),
-        (
-            name = "pure transmitted",
-            A = 1.1 * cis(0.8),
-            B = 0.0 + 0im,
-        ),
-        (
-            name = "zero amplitude",
-            A = 0.0 + 0im,
-            B = 0.0 + 0im,
-        ),
-    )
-
-    for case in cases
-        vals = [case.A * exp(im * k * x) + case.B * exp(-im * k * x) for x in xs]
-        fit = PP.fit_wave_components(xs, vals, k)
-        @test isapprox(fit.A, case.A; atol=1e-9)
-        @test isapprox(fit.B, case.B; atol=1e-9)
-        @test fit.residual < 1e-10
-        @test fit.k == k
+    for case in POSTPROCESSING_BENCHMARK_MANIFEST.decomposition_cases
+        xs = collect(case.xs)
+        vals = [
+            case.A * exp(im * case.k * x) + case.B * exp(-im * case.k * x)
+            for x in xs
+        ]
+        fit = PP.fit_wave_components(xs, vals, case.k)
+        @test isapprox(fit.A, case.A; atol=tol.amplitude)
+        @test isapprox(fit.B, case.B; atol=tol.amplitude)
+        @test fit.residual < tol.residual
+        @test fit.k == case.k
     end
 end
 
 @testset "fit_wave_components — mixed-frequency and wrong-k diagnostics" begin
-    k_fit = 0.30
-    k_mixed = 0.42
-    xs = [1.0, 4.2, 8.6, 13.1, 19.7]
+    tol = POSTPROCESSING_BENCHMARK_MANIFEST.tolerance
+    mixed = POSTPROCESSING_BENCHMARK_MANIFEST.mixed_frequency_case
+    xs = collect(mixed.xs)
     vals = [
-        0.7 * cis(0.2) * exp(im * k_fit * x) +
-        0.3 * cis(-0.7) * exp(im * k_mixed * x)
+        mixed.A * exp(im * mixed.k_fit * x) +
+        mixed.B * exp(im * mixed.k_other * x)
         for x in xs
     ]
 
-    fit = PP.fit_wave_components(xs, vals, k_fit)
+    fit = PP.fit_wave_components(xs, vals, mixed.k_fit)
     reconstructed = [
-        fit.A * exp(im * k_fit * x) + fit.B * exp(-im * k_fit * x)
+        fit.A * exp(im * mixed.k_fit * x) + fit.B * exp(-im * mixed.k_fit * x)
         for x in xs
     ]
-    @test fit.residual > 1e-3
+    @test fit.residual > tol.mixed_signal_residual_min
     @test norm(reconstructed - vals) / norm(vals) ≈ fit.residual rtol=1e-10
 
+    wrong_k = POSTPROCESSING_BENCHMARK_MANIFEST.wrong_wavenumber_case
+    xs_wrong_k = collect(wrong_k.xs)
     vals_wrong_k = [
-        1.0 * cis(0.4) * exp(im * k_fit * x) +
-        0.2 * cis(-0.9) * exp(-im * k_fit * x)
-        for x in xs
+        wrong_k.A * exp(im * wrong_k.k_source * x) +
+        wrong_k.B * exp(-im * wrong_k.k_source * x)
+        for x in xs_wrong_k
     ]
-    fit_wrong_k = PP.fit_wave_components(xs, vals_wrong_k, k_mixed)
-    @test fit_wrong_k.residual > 1e-2
+    fit_wrong_k = PP.fit_wave_components(xs_wrong_k, vals_wrong_k, wrong_k.k_fit)
+    @test fit_wrong_k.residual > tol.wrong_wavenumber_residual_min
 end
 
 @testset "fit_wave_components — degenerate spacing is flagged via cond" begin

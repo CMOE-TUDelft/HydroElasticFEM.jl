@@ -53,60 +53,52 @@ end
 end
 
 @testset "reflection_transmission_coefficients — pure component phases" begin
-    k = 0.31
-    η0 = 0.25
-
-    for (name, R_true, T_true) in (
-        ("pure incident/no scattering", 0.0 + 0im, 1.0 + 0im),
-        ("reflection only", 0.6 * cis(1.1), 0.0 + 0im),
-        ("phase-shifted transmission", 0.0 + 0im, 0.75 * cis(-0.65)),
-    )
-        xs_in = [0.0, 1.7, 4.1, 7.9]
-        xs_out = [30.0, 31.7, 34.1, 37.9]
+    tol = POSTPROCESSING_BENCHMARK_MANIFEST.tolerance
+    for case in POSTPROCESSING_BENCHMARK_MANIFEST.coefficient_cases[1:3]
+        xs_in = collect(case.xs_in)
+        xs_out = collect(case.xs_out)
         vals_in = [
-            η0 * exp(im * k * x) + R_true * η0 * exp(-im * k * x)
+            case.η0 * exp(im * case.k * x) +
+            case.R * case.η0 * exp(-im * case.k * x)
             for x in xs_in
         ]
-        vals_out = [T_true * η0 * exp(im * k * x) for x in xs_out]
+        vals_out = [case.T * case.η0 * exp(im * case.k * x) for x in xs_out]
 
         rt = PP.reflection_transmission_coefficients(
-            xs_in, vals_in, xs_out, vals_out, k; η0=η0,
+            xs_in, vals_in, xs_out, vals_out, case.k; η0=case.η0,
         )
-        @test isapprox(rt.R, R_true; atol=1e-9)
-        @test isapprox(rt.T, T_true; atol=1e-9)
-        @test isapprox(rt.k, k; rtol=eps())
+        @test isapprox(rt.R, case.R; atol=tol.coefficient)
+        @test isapprox(rt.T, case.T; atol=tol.coefficient)
+        @test rt.k == case.k
         @test isapprox(
             rt.A,
-            1 - abs2(R_true) - abs2(T_true);
-            atol=1e-9,
+            1 - abs2(case.R) - abs2(case.T);
+            atol=tol.coefficient,
         )
     end
 end
 
 @testset "reflection_transmission_coefficients — energy-conserving case" begin
-    # |R|^2 + |T|^2 = 1 exactly by construction ⇒ A should be ≈ 0.
-    k = 0.15
-    η0 = 1.0
-    Rmag, Tmag = 0.6, sqrt(1 - 0.6^2)
-    R_true = Rmag * cis(0.7)
-    T_true = Tmag * cis(-1.1)
-    x_split = 20.0
-
-    function κ_synthetic(p::Point)
-        x = p[1]
-        x < x_split ?
-            η0 * exp(im * k * x) + R_true * η0 * exp(-im * k * x) :
-            T_true * η0 * exp(im * k * x)
-    end
-    κ_synthetic(points::AbstractVector{<:Point}) = [κ_synthetic(p) for p in points]
-
-    Lwave = 2π / k
-    xs_in = PP.probe_positions(x_split, :upwave, Lwave, 8.0; n=5)
-    xs_out = PP.probe_positions(x_split, :downwave, Lwave, 8.0; n=5)
-
-    rt = PP.reflection_transmission_coefficients(κ_synthetic, xs_in, xs_out, k; y=0.0)
-    @test isapprox(rt.A, 0.0; atol=1e-8)
-    @test isapprox(abs2(rt.R) + abs2(rt.T), 1.0; atol=1e-8)
+    case = last(POSTPROCESSING_BENCHMARK_MANIFEST.coefficient_cases)
+    xs_in = collect(case.xs_in)
+    xs_out = collect(case.xs_out)
+    vals_in = [
+        case.η0 * exp(im * case.k * x) +
+        case.R * case.η0 * exp(-im * case.k * x)
+        for x in xs_in
+    ]
+    vals_out = [case.T * case.η0 * exp(im * case.k * x) for x in xs_out]
+    rt = PP.reflection_transmission_coefficients(
+        xs_in, vals_in, xs_out, vals_out, case.k; η0=case.η0,
+    )
+    @test isapprox(
+        rt.A, 0.0;
+        atol=POSTPROCESSING_BENCHMARK_MANIFEST.tolerance.coefficient,
+    )
+    @test isapprox(
+        abs2(rt.R) + abs2(rt.T), 1.0;
+        atol=POSTPROCESSING_BENCHMARK_MANIFEST.tolerance.coefficient,
+    )
 end
 
 @testset "reflection_transmission_coefficients — ill-conditioned probes raise an error" begin

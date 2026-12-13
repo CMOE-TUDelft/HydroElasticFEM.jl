@@ -1,17 +1,15 @@
-# Compact, analytic post-processing benchmark manifest.
-# These cases verify known synthetic values; they are not claims of
-# independently measured or published scientific reference data.
+# Analytical synthetic regression inputs, not published scientific benchmarks.
 const POSTPROCESSING_BENCHMARK_MANIFEST = (
-    package = "HydroElasticFEM",
-    version = "0.1.4",
-    source = "analytical synthetic plane waves",
-    commit = "not pinned",
+    provenance = "closed-form synthetic plane waves",
+    units = (x = "m", k = "m^-1", amplitude = "m", coefficient = "dimensionless"),
     tolerance = (
         amplitude = 1e-9,
         coefficient = 1e-9,
         residual = 1e-10,
+        mixed_signal_residual_min = 1e-3,
+        wrong_wavenumber_residual_min = 1e-2,
     ),
-    cases = (
+    decomposition_cases = (
         (
             name = "pure_incident",
             k = 0.27,
@@ -34,13 +32,63 @@ const POSTPROCESSING_BENCHMARK_MANIFEST = (
             B = 0.0 + 0im,
         ),
         (
+            name = "zero_amplitude",
+            k = 0.27,
+            xs = (3.0, 7.4, 12.1, 18.8, 24.6),
+            A = 0.0 + 0im,
+            B = 0.0 + 0im,
+        ),
+    ),
+    coefficient_cases = (
+        (
+            name = "pure_incident_no_scattering",
+            k = 0.31,
+            η0 = 0.25,
+            xs_in = (0.0, 1.7, 4.1, 7.9),
+            xs_out = (30.0, 31.7, 34.1, 37.9),
+            R = 0.0 + 0im,
+            T = 1.0 + 0im,
+        ),
+        (
+            name = "reflection_only",
+            k = 0.31,
+            η0 = 0.25,
+            xs_in = (0.0, 1.7, 4.1, 7.9),
+            xs_out = (30.0, 31.7, 34.1, 37.9),
+            R = 0.6 * cis(1.1),
+            T = 0.0 + 0im,
+        ),
+        (
+            name = "phase_shifted_transmission",
+            k = 0.31,
+            η0 = 0.25,
+            xs_in = (0.0, 1.7, 4.1, 7.9),
+            xs_out = (30.0, 31.7, 34.1, 37.9),
+            R = 0.0 + 0im,
+            T = 0.75 * cis(-0.65),
+        ),
+        (
             name = "energy_conserving_mixed_coefficients",
             k = 0.15,
+            η0 = 1.0,
             xs_in = (3.0, 7.4, 12.1, 18.8, 24.6),
             xs_out = (103.0, 107.4, 112.1, 118.8, 124.6),
             R = 0.6 * cis(0.7),
             T = sqrt(1 - 0.6^2) * cis(-1.1),
-            reference_A = 0.0,
         ),
+    ),
+    mixed_frequency_case = (
+        k_fit = 0.30,
+        k_other = 0.42,
+        xs = (1.0, 4.2, 8.6, 13.1, 19.7),
+        A = 0.7 * cis(0.2),
+        B = 0.3 * cis(-0.7),
+    ),
+    wrong_wavenumber_case = (
+        k_source = 0.30,
+        k_fit = 0.42,
+        xs = (1.0, 4.2, 8.6, 13.1, 19.7),
+        A = 1.0 * cis(0.4),
+        B = 0.2 * cis(-0.9),
     ),
 )

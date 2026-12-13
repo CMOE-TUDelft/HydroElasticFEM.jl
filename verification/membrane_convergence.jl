@@ -1,6 +1,7 @@
 using Gridap
 using Gridap.Geometry
 using Gridap.FESpaces
+using Printf
 
 import HydroElasticFEM.Geometry as D
 import HydroElasticFEM.ParameterHandler as PH
@@ -33,19 +34,20 @@ end
 
 """
     membrane_convergence(; L=1.0, Tρ=1.0, g=1.0, q=1.0,
-                          levels=(4, 8, 16), order=1)
+                          levels=(4, 8, 16, 32), order=1)
 
-Solve the membrane manufactured solution problem and return L2 errors and
-observed rates. The reference solution is analytical and is not evaluated by
-HydroElasticFEM's physics implementation.
+Solve the membrane manufactured solution problem and return absolute and
+relative L2 errors and observed rates. The reference solution is analytical
+and is not evaluated by HydroElasticFEM's physics implementation.
 """
 function membrane_convergence(; L=1.0, Tᵨ=1.0, g=1.0, q=1.0,
-                                levels=(4, 8, 16), order=1)
+                                levels=(4, 8, 16, 32), order=1)
   membrane = P.Membrane(L=L, mᵨ=1.0, Tᵨ=Tᵨ, g=g,
                         fe=PH.FESpaceConfig(order=order,
                                             vector_type=Vector{Float64}))
   exact(x) = membrane_exact_solution(x; L, Tᵨ, g, q)
   errors = Float64[]
+  exact_norms = Float64[]
 
   for nel in levels
     problem = _membrane_problem(; L, nel, order)
@@ -61,18 +63,23 @@ function membrane_convergence(; L=1.0, Tᵨ=1.0, g=1.0, q=1.0,
     uh = solve(LUSolver(), operator)[1]
     error_field = (uh - exact) * (uh - exact)
     push!(errors, sqrt(sum(∫(error_field)problem.dΩ)))
+    exact_squared(x) = exact(x) * exact(x)
+    exact_field = exact_squared
+    push!(exact_norms, sqrt(sum(∫(exact_field)problem.dΩ)))
   end
 
   rates = [log(errors[i] / errors[i + 1]) / log(levels[i + 1] / levels[i])
            for i in eachindex(errors)[1:end-1]]
-  (; levels=collect(levels), errors, rates)
+  relative_errors = errors ./ exact_norms
+  (; levels=collect(levels), errors, relative_errors, rates)
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__
   result = membrane_convergence()
-  println("nel       L2 error          observed rate")
+  println("nel       absolute L2 error   relative L2 error   observed rate")
   for i in eachindex(result.levels)
     rate = i == 1 ? "-" : string(round(result.rates[i - 1], digits=4))
-    println(rpad(result.levels[i], 10), rpad(result.errors[i], 18), "  ", rate)
+    @printf("%-10d %-19.8e %-20.8e %s\n", result.levels[i],
+            result.errors[i], result.relative_errors[i], rate)
   end
 end
