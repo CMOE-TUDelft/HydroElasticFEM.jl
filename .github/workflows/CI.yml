@@ -40,6 +40,9 @@ jobs:
 
       - uses: julia-actions/julia-buildpkg@v1
 
+      - name: Check test registration
+        run: julia --startup-file=no .github/coverage/check_registration.jl
+
       # Tests run at -O1: almost all test time is LLVM optimisation of Gridap's
       # generated code, which -O1 cuts ~7x with the same results (julia-runtest
       # has no input for the optimisation level, hence Pkg.test directly).
@@ -51,8 +54,22 @@ jobs:
             Pkg.test(; coverage = ${{ matrix.os == 'ubuntu-latest' && matrix.version == '1.11' }},
                        julia_args = ["-O1"])'
 
-      - uses: julia-actions/julia-processcoverage@v1
+      - name: Generate line coverage reports
         if: matrix.os == 'ubuntu-latest' && matrix.version == '1.11'
+        run: |
+          julia --startup-file=no --project=.github/coverage -e 'using Pkg; Pkg.instantiate()'
+          julia --startup-file=no --project=.github/coverage .github/coverage/test_tooling.jl
+          julia --startup-file=no --project=.github/coverage .github/coverage/report.jl > coverage-summary.md
+
+      - name: Upload coverage reports
+        if: matrix.os == 'ubuntu-latest' && matrix.version == '1.11'
+        uses: actions/upload-artifact@v4
+        with:
+          name: line-coverage-julia-1.11-ubuntu
+          path: |
+            lcov.info
+            coverage-summary.md
+          if-no-files-found: error
 
       - name: Upload coverage to Codecov
         if: matrix.os == 'ubuntu-latest' && matrix.version == '1.11'
