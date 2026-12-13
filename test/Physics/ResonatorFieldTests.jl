@@ -1,6 +1,7 @@
 using Test
 using Gridap
 using LinearAlgebra
+using Random
 import HydroElasticFEM.Geometry as G
 import HydroElasticFEM.Physics as P
 import HydroElasticFEM.ParameterHandler as PH
@@ -173,8 +174,9 @@ end
     one_ = ones(size(Kf, 1))                 # q = η = 1: springs unloaded
     @test norm(Kf * one_) < 1e-10 * norm(Kf)
     @test norm(Cf * one_) < 1e-10 * norm(Cf)
+    rng = Random.Xoshiro(2026)
     for _ in 1:5
-      z = randn(size(Kf, 1))
+      z = randn(rng, size(Kf, 1))
       @test dot(z, Kf * z) ≥ -1e-10 * norm(Kf) * dot(z, z)
       @test dot(z, Cf * z) ≥ -1e-10 * norm(Cf) * dot(z, z)
     end
