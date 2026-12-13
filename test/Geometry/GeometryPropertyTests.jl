@@ -154,23 +154,22 @@ import HydroElasticFEM.Physics as P
     end
   end
 
-  @testset "Known missing validation" begin
-    function rejects_invalid(f)
-      try
-        f()
-        return false
-      catch e
-        (e isa ArgumentError || e isa ErrorException) || rethrow()
-        return true
-      end
-    end
-    @test_broken rejects_invalid(() -> G.TankDomain(L = 0.0, H = 1.0, nx = 4, ny = 2))
-    @test_broken rejects_invalid(() -> G.TankDomain(L = 4.0, H = -1.0, nx = 4, ny = 2))
-    @test_broken rejects_invalid(() -> G.TankDomain(L = 4.0, H = 1.0, nx = 0, ny = 2))
-    @test_broken rejects_invalid(() -> G.CartesianDomain(
-      mins = (1.0, 0.0), maxs = (0.0, 1.0), parts = (2, 2)))
-    ramp = P.ramp_profile(x_start = 0.0, x_end = 1.0, direction = (0.0, 0.0))
-    @test_broken isfinite(ramp((0.5, 0.5)))
+  @testset "Invalid box dimensions and ramp direction" begin
+    @test_throws ArgumentError G.TankDomain(L = 0.0, H = 1.0, nx = 4, ny = 2)
+    @test_throws ArgumentError G.TankDomain(L = 4.0, H = -1.0, nx = 4, ny = 2)
+    @test_throws ArgumentError G.TankDomain(L = 4.0, H = 1.0, nx = 0, ny = 2)
+    @test_throws ArgumentError G.CartesianDomain(
+      mins = (1.0, 0.0), maxs = (0.0, 1.0), parts = (2, 2))
+    @test_throws ArgumentError G.TankDomain(L = 4.0, W = 0.0, H = 1.0, nx = 4, ny = 2, nz = 2)
+    @test_throws ArgumentError G.CartesianDomain(
+      mins = (0.0, 0.0, 0.0), maxs = (1.0, 1.0, 1.0), parts = (1, 1, -1))
+    @test_throws ArgumentError G.CartesianDomain(
+      mins = (0.0, 0.0), maxs = (Inf, 1.0), parts = (2, 2))
+    @test_throws ArgumentError P.ramp_profile(x_start = 0.0, x_end = 1.0, direction = (0.0, 0.0))
+    @test_throws ArgumentError P.ramp_profile(x_start = 0.0, x_end = 1.0, direction = (Inf, 0.0))
+    @test_throws ArgumentError P.ramp_profile(x_start = 0.0, x_end = 1.0, direction = ())
+    tiny = P.ramp_profile(x_start = 0.0, x_end = 2.0, direction = (1e-300, 0.0))
+    @test tiny((1.0, 0.0)) ≈ 0.25 atol = 1e-12 rtol = 0
   end
 
   @testset "Damping ramps" begin

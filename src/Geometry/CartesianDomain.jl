@@ -88,6 +88,9 @@ The `is_periodic` keyword is an `NTuple{D,Bool}` that enables periodic
 boundary conditions along each axis.  Defaults to all-`false` when omitted.
 For example, `is_periodic=(true, false)` makes a 2D domain periodic in `x`
 but not in `z`.  The length of `is_periodic` must equal `D`.
+
+Bounds must be finite and strictly increasing on each axis, and cell counts
+must be positive. The shorthand lengths `L`, `H`, and `W` must be positive.
 """
 function CartesianDomain(;
   L = nothing, H = nothing, nx = nothing, ny = nothing,
@@ -104,7 +107,7 @@ function CartesianDomain(;
     length(maxs) == D || error("length(maxs) must match length(mins).")
     length(parts) == D || error("length(parts) must match length(mins).")
     periodic = _coerce_is_periodic(is_periodic, D)
-    return CartesianDomain{D, typeof(map)}(
+    return _checked_cartesian_domain(
       Tuple(Float64.(mins)),
       Tuple(Float64.(maxs)),
       Tuple(Int.(parts)),
@@ -115,7 +118,7 @@ function CartesianDomain(;
 
   if isnothing(W) && isnothing(nz)
     periodic = _coerce_is_periodic(is_periodic, 2)
-    return CartesianDomain{2, typeof(map)}(
+    return _checked_cartesian_domain(
       (0.0, 0.0),
       (Float64(L), Float64(H)),
       (Int(nx), Int(ny)),
@@ -126,7 +129,7 @@ function CartesianDomain(;
 
   if !isnothing(W) && !isnothing(nz)
     periodic = _coerce_is_periodic(is_periodic, 3)
-    return CartesianDomain{3, typeof(map)}(
+    return _checked_cartesian_domain(
       (0.0, 0.0, 0.0),
       (Float64(L), Float64(W), Float64(H)),
       (Int(nx), Int(ny), Int(nz)),
@@ -139,6 +142,19 @@ function CartesianDomain(;
     "CartesianDomain expects 2D args (L,H,nx,ny), " *
     "3D args (L,W,H,nx,ny,nz), or explicit (mins,maxs,parts).",
   )
+end
+
+function _checked_cartesian_domain(
+  mins::NTuple{D, Float64}, maxs::NTuple{D, Float64}, parts::NTuple{D, Int},
+  map::F, periodic::NTuple{D, Bool},
+) where {D, F <: Function}
+  for i in 1:D
+    (isfinite(mins[i]) && isfinite(maxs[i]) && mins[i] < maxs[i]) ||
+      throw(ArgumentError("CartesianDomain axis $i requires finite bounds with min < max; got $(mins[i]), $(maxs[i])."))
+    parts[i] > 0 ||
+      throw(ArgumentError("CartesianDomain axis $i requires a positive cell count; got $(parts[i])."))
+  end
+  CartesianDomain{D, F}(mins, maxs, parts, map, periodic)
 end
 
 """
