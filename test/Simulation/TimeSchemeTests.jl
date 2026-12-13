@@ -40,7 +40,7 @@ function _time_test_samples(op, X, tconfig, u0, u0t, u0tt)
   return samples
 end
 
-function _newmark_state_samples(samples, u0, u0t, u0tt, Δt)
+function _average_acceleration_state_samples(samples, u0, u0t, u0tt, Δt)
   times = [0.0; first.(samples)]
   displacements = [u0; last.(samples)]
   velocities = [u0t]
@@ -116,7 +116,7 @@ end
     @test_throws ErrorException SM.build_time_context(dom, P.PhysicsParameters[pf_dz], config, tc)
   end
 
-  @testset "simulate with Newmark from rest matches a hand-built Gridap solve" begin
+  @testset "simulate Newmark agrees with explicit Gridap invocation (consistency)" begin
     Δt, tf = 0.1, 0.5
     inlet = P.PrescribedInletPotentialBC(domain = :dΓin, quantity = :traction,
                                          forcing = (t -> (x -> 0.1 * sin(2t))))
@@ -127,6 +127,8 @@ end
     prob = SM.build_problem(tank, physics, cfg; tconfig = tc)
     res = SM.simulate(prob, tc)
 
+    # This reuses the package operator and Gridap integrator; it checks
+    # simulate's integration path, not an independent numerical oracle.
     op = SM.get_fe_operator(prob)
     X0 = SM.get_test_fe_space(prob)(0.0)
     ref = solve(Newmark(LUSolver(), Δt, 0.5, 0.25), op, 0.0, tf,
@@ -215,50 +217,60 @@ end
       end
     end
 
-    @testset "Newmark stability and discrete energy/work balance" begin
-      # For β = 1/4 and γ = 1/2, ΔE = F̄ Δu - c Δt v̄².
+    @testset "average-acceleration discrete energy/work balance" begin
+      # For generalized-α with ρ∞=1, αf=αm=1/2, γ=1/2, β=1/4.
+      # Its midpoint equation is ā + c v̄ + k ū = F̄, while
+      # Δu=Δt v̄ and Δv=Δt ā. Multiplying by Δu gives
+      # ΔE = F̄ Δu - c Δt v̄² for E=(v²+k u²)/2.
       ω = 2π
       k = ω^2
       Δt = 1 / 16
-      op, X = _time_test_linear_ode(k, 0.0, t -> 0.0)
-      tconfig = PH.TimeConfig(
-        Δt = Δt, tf = 1.0, scheme = :newmark, γ = 0.5, β = 0.25,
-      )
-      conservative = _time_test_samples(op, X, tconfig, 1.0, 0.0, -k)
-      times, u, v, a = _newmark_state_samples(
-        conservative, 1.0, 0.0, -k, Δt,
-      )
-      energy = 0.5 .* (v .^ 2 .+ k .* u .^ 2)
-      @test maximum(abs.(energy .- energy[1])) < 1e-10
-      @test maximum(abs.(a .+ k .* u)) < 1e-10
-
       damping = 0.5
-      op, X = _time_test_linear_ode(k, damping, t -> 0.0)
-      tconfig = PH.TimeConfig(Δt = Δt, tf = 1.0, scheme = :newmark)
-      damped = _time_test_samples(op, X, tconfig, 1.0, 0.0, -k)
-      times, u, v, a = _newmark_state_samples(damped, 1.0, 0.0, -k, Δt)
-      dissipation = sum(
-        damping * Δt * ((v[i] + v[i + 1]) / 2)^2 for i in 1:(length(times) - 1)
-      )
-      energy = 0.5 .* (v .^ 2 .+ k .* u .^ 2)
-      @test energy[end] - energy[1] ≈ -dissipation atol = 1e-10
-      @test maximum(abs.(a .+ damping .* v .+ k .* u)) < 1e-10
-
       force_value = 2.0
-      op, X = _time_test_linear_ode(k, damping, t -> force_value)
-      tconfig = PH.TimeConfig(Δt = 0.1, tf = 1.0, scheme = :newmark)
-      forced = _time_test_samples(op, X, tconfig, 0.0, 0.0, force_value)
-      times, u, v, a = _newmark_state_samples(
-        forced, 0.0, 0.0, force_value, tconfig.Δt,
-      )
-      work = force_value * (u[end] - u[1])
-      dissipation = sum(
-        damping * tconfig.Δt * ((v[i] + v[i + 1]) / 2)^2
-        for i in 1:(length(times) - 1)
-      )
-      energy = 0.5 .* (v .^ 2 .+ k .* u .^ 2)
-      @test energy[end] - energy[1] ≈ work - dissipation atol = 1e-10
-      @test maximum(abs.(a .+ damping .* v .+ k .* u .- force_value)) < 1e-10
+
+      for (scheme, ρ∞) in ((:newmark, 1.0), (:generalized_alpha, 1.0))
+        tconfig = PH.TimeConfig(
+          Δt = Δt, tf = 1.0, scheme = scheme, ρ∞ = ρ∞,
+        )
+        op, X = _time_test_linear_ode(k, 0.0, t -> 0.0)
+        conservative = _time_test_samples(op, X, tconfig, 1.0, 0.0, -k)
+        times, u, v, a = _average_acceleration_state_samples(
+          conservative, 1.0, 0.0, -k, Δt,
+        )
+        energy = 0.5 .* (v .^ 2 .+ k .* u .^ 2)
+        @test maximum(abs.(energy .- energy[1])) < 1e-10
+        @test maximum(abs.(a .+ k .* u)) < 1e-10
+
+        op, X = _time_test_linear_ode(k, damping, t -> 0.0)
+        damped = _time_test_samples(op, X, tconfig, 1.0, 0.0, -k)
+        times, u, v, a = _average_acceleration_state_samples(
+          damped, 1.0, 0.0, -k, Δt,
+        )
+        dissipation = sum(
+          damping * Δt * ((v[i] + v[i + 1]) / 2)^2
+          for i in 1:(length(times) - 1)
+        )
+        energy = 0.5 .* (v .^ 2 .+ k .* u .^ 2)
+        @test energy[end] - energy[1] ≈ -dissipation atol = 1e-10
+        @test maximum(abs.(a .+ damping .* v .+ k .* u)) < 1e-10
+
+        tconfig = PH.TimeConfig(
+          Δt = 0.1, tf = 1.0, scheme = scheme, ρ∞ = ρ∞,
+        )
+        op, X = _time_test_linear_ode(k, damping, t -> force_value)
+        forced = _time_test_samples(op, X, tconfig, 0.0, 0.0, force_value)
+        times, u, v, a = _average_acceleration_state_samples(
+          forced, 0.0, 0.0, force_value, tconfig.Δt,
+        )
+        work = force_value * (u[end] - u[1])
+        dissipation = sum(
+          damping * tconfig.Δt * ((v[i] + v[i + 1]) / 2)^2
+          for i in 1:(length(times) - 1)
+        )
+        energy = 0.5 .* (v .^ 2 .+ k .* u .^ 2)
+        @test energy[end] - energy[1] ≈ work - dissipation atol = 1e-10
+        @test maximum(abs.(a .+ damping .* v .+ k .* u .- force_value)) < 1e-10
+      end
 
       op, X = _time_test_linear_ode(k, 0.0, t -> 0.0)
       tconfig = PH.TimeConfig(Δt = 0.5, tf = 1.0, scheme = :newmark)
