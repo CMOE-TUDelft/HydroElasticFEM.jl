@@ -8,6 +8,29 @@ import HydroElasticFEM
 import HydroElasticFEM.Physics as Physics
 import HydroElasticFEM.Geometry as Geometry
 import HydroElasticFEM.Simulation.FEOperators as WF
+import HydroElasticFEM.AssemblyContexts as AC
+
+@testset "Coupling residual with damping-zone forcing" begin
+  tank = Geometry.TankDomain(L=1., H=1., nx=1, ny=1,
+    damping_zones=[Geometry.DampingZone(L=1., x₀=[0., 1.])])
+  trians = Geometry.build_triangulations(tank, Geometry.build_model(tank))
+  dom = Geometry.get_integration_domains(trians; degree=2)
+  fs = Physics.FreeSurface(βₕ=0.5)
+  for vz in (0., 3.)
+    bc = Physics.DampingZoneBC(domain=:dΓd_1, μ₁=2., vz_in=vz)
+    fluid = Physics.PotentialFlow(boundary_conditions=[bc])
+    X, Y, fmap = HydroElasticFEM.Simulation.build_fe_spaces(
+      [fluid, fs], trians, HydroElasticFEM.ParameterHandler.FreqDomainConfig())
+    zero_state = FEFunction(X, zeros(ComplexF64, num_free_dofs(X)))
+    state = WF.FieldMap(zero_state, fmap)
+    ctx = AC.TimeAssemblyContext(dom, 0., nothing)
+    r(y) = Physics.residual(fluid, fs, ctx, state, state, state, nothing,
+      WF.FieldMap(y, fmap))
+    # −β μ₁ vz ∫Nᵢ on the unit interval; each P1 basis integrates to 1/2.
+    expected = [zeros(4); fill(-0.5 * vz, 2)]
+    @test assemble_vector(r, Y) ≈ expected atol=1e-12 rtol=0
+  end
+end
 
 # =========================================================================
 # Mini mesh setup: 50m × 10m tank, membrane from x=15 to x=35
@@ -185,12 +208,22 @@ import HydroElasticFEM.Simulation.FEOperators as WF
     @test r ≈ kref * u + cref * v + mref * acc - load atol=1e-11 rtol=0
     residual(y, forcing) = Physics.residual(fluid, dom, wrap(uh),
       wrap(vh), wrap(ah), wrap(forcing), wrap(y))
-    # Known defect: unary minus is undefined for the RHS contribution and
-    # also for the `nothing` returned by a zero forcing.
-    @test_broken assemble_vector(y -> residual(y, f), Y)[perm] ≈
-      [kfluid * u[1:6] - load[1:6]; zeros(3)]
-    @test_broken assemble_vector(y -> residual(y, zero(f)), Y)[perm] ≈
-      [kfluid * u[1:6]; zeros(3)]
+    @test assemble_vector(y -> residual(y, f), Y)[perm] ≈
+      [kfluid * u[1:6] - load[1:6]; zeros(3)] atol=1e-11 rtol=0
+    @test assemble_vector(y -> residual(y, zero(f)), Y)[perm] ≈
+      [kfluid * u[1:6]; zeros(3)] atol=1e-11 rtol=0
+    for (forcing, applied_load) in ((f, load), (zero(f), zeros(9)))
+      full_residual(y) = begin
+        yy = wrap(y)
+        singles = WF.assemble_residual(
+          entities, dom, fmap, uh, vh, ah, forcing, y)
+        coupling = Physics.residual(fluid, mem, dom, wrap(uh), wrap(vh),
+          wrap(ah), wrap(forcing), yy)
+        singles + coupling
+      end
+      expected = kref * u + cref * v + mref * acc - applied_load
+      @test assemble_vector(full_residual, Y)[perm] ≈ expected atol=1e-11 rtol=0
+    end
     @test a * u ≈ aref * u atol=1e-11 rtol=0
     end
   end
@@ -359,8 +392,8 @@ end
   @test weighted * ones(4) ≈ zeros(4) atol=1e-12
   @test eigmin(Hermitian(weighted)) >= -1e-12
 
-  # With the constant resonator field first, Gridap currently fails while
-  # restricting the point contribution to the host surface.
+  # Unresolved with Gridap 0.20.7: BlockMap cannot infer mixed UnitRange/Vector
+  # DOF blocks when the constant resonator field is first. Host-first works.
   reversed = Physics.PhysicsParameters[ra, mem]
   Xr, Yr, fr = HydroElasticFEM.Simulation.build_fe_spaces(
     reversed, trians, HydroElasticFEM.ParameterHandler.FreqDomainConfig())
@@ -370,5 +403,6 @@ end
   kr(x, y) = Physics.stiffness(ra, dom, WF.FieldMap(x, fr),
     WF.FieldMap(y, fr)) + Physics.stiffness(ra, mem, dom,
     WF.FieldMap(x, fr), WF.FieldMap(y, fr))
-  @test_broken Matrix(assemble_matrix(kr, Xr, Yr))[pr, pr] ≈ spring
+  @test_broken isapprox(Matrix(assemble_matrix(kr, Xr, Yr))[pr, pr],
+    spring; atol=1e-12, rtol=0)
 end

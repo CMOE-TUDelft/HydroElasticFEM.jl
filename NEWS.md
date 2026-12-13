@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Linear transient residuals now use Gridap's native cached-form algebraic evaluation. HydroElasticFEM only wraps operators when it can additionally replace incident-sea forcing with precomputed spectral vectors. Since [PR#76](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/76).
 
 ### Fixed
+- Physics residuals now subtract nonzero Gridap RHS contributions and accept
+  absent zero-forcing contributions in single-entity and coupling forms.
 - Integration domains not covered by a physics entity (C/DG skeletons such as `:Λη`, damping zones, `:Γlateral`, joints) now use the highest entity quadrature degree instead of 2, so higher-order plate skeletons are no longer under-integrated. Derived measure keys (`:dΓd_i`, `:dΛη_i`, joint measures) use the same value via a new `:default` entry of the degree dictionary instead of a hard-coded 4. Since [PR#59](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/59).
 - `build_fe_spaces` builds the resonator `ConstantFESpace`s on the volume `:Ω`. With the default host `:Γη`, assembling resonator terms failed with a Gridap type-instability error. [PR#66](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/66).
 - Frequency-domain `build_problem` with a `ResonatorArray` failed in assembly (`Cannot convert ArrayBlock{ComplexF64} to ArrayBlock{Float64}`) because the real stiffness cell data mixed with complex data. Frequency-domain stiffness terms are now complex, and the default zero forcing is `ComplexF64`. Since [PR#74](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/74).

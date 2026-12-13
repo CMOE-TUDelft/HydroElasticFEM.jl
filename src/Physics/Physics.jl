@@ -280,6 +280,9 @@ function _sum_present(terms...)
     return val
 end
 
+_negate_present(::Nothing) = nothing
+_negate_present(term) = -1 * term
+
 # Guard that raises an error when no form contributed anything (likely a missing implementation).
 _require_nonempty(val, kind, obj) =
     isnothing(val) ? error("$kind has no active contributions for $(typeof(obj))") : val
@@ -381,7 +384,7 @@ residual(s, ctx::AC.AbstractAssemblyContext, x, x_t, x_tt, f, y) =
             active_forms(ctx, s).mass ? mass(s, ctx, x_tt, y) : nothing,
             active_forms(ctx, s).damping ? damping(s, ctx, x_t, y) : nothing,
             active_forms(ctx, s).stiffness ? stiffness(s, ctx, x, y) : nothing,
-            active_forms(ctx, s).rhs ? (-rhs(s, ctx, f, y)) : nothing,
+            active_forms(ctx, s).rhs ? _negate_present(rhs(s, ctx, f, y)) : nothing,
         ),
         "residual", s
     )
@@ -393,7 +396,7 @@ residual(a, b, ctx::AC.AbstractAssemblyContext, x, x_t, x_tt, f, y) =
             active_forms(ctx, a, b).mass ? mass(a, b, ctx, x_tt, y) : nothing,
             active_forms(ctx, a, b).damping ? damping(a, b, ctx, x_t, y) : nothing,
             active_forms(ctx, a, b).stiffness ? stiffness(a, b, ctx, x, y) : nothing,
-            active_forms(ctx, a, b).rhs ? (-rhs(a, b, ctx, f, y)) : nothing,
+            active_forms(ctx, a, b).rhs ? _negate_present(rhs(a, b, ctx, f, y)) : nothing,
         ),
         "residual", (a, b)
     )
