@@ -44,6 +44,8 @@ The Kelvin-Voigt part `τ` is stiffness-proportional, so its effect vanishes
 for long waves (``\\delta k \\propto k_0^4`` for bending).
 
 Several zones (e.g. one at each end) are summed.
+Negative `cᵨ` or `τ` is allowed and may inject, rather than dissipate,
+energy.
 
 # Fields
 - `profile::Function` — Zone profile `σ(x)` ∈ [0, 1], zero outside the zone;

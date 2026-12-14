@@ -52,7 +52,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Resonator ↔ structure coupling is restricted to the resonators whose `host_domain_symbol` equals the structure's `space_domain_symbol` (`attached_resonators`). With several structures that have separate fields, each resonator couples only to its own structure, and one `ResonatorArray` may span several structures (mixed hosts are now allowed). Since [PR#73](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/73).
 - Linear transient residuals now use Gridap's native cached-form algebraic evaluation. HydroElasticFEM only wraps operators when it can additionally replace incident-sea forcing with precomputed spectral vectors. Since [PR#76](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/76).
 
+- Resonator parameter contract. `ResonatorSingle`, `resonator_array` and
+  `ResonatorField` raise `ArgumentError` for nonfinite `M`, `K`, `C` or `n`
+  and for `ρw ≤ 0` or nonfinite `ρw`; signed and zero `M`, `K`, `C` and `n`
+  remain allowed (negative `C` models active, energy-injecting damping).
+  `ResonatorSingle.ωn1` is `√(K/M)` or `nothing` when `M = 0` or `K/M < 0`
+  (previously `Inf` or a `DomainError` from `sqrt`); an explicit `ωn1` must
+  be a finite real value. `resonator_array` checks the length of
+  `variable_symbols`, and `effective_mass_density` raises `DomainError` at a
+  singular frequency. Function-valued `ResonatorField` parameters are not
+  validated pointwise.
+
 ### Fixed
+- `CartesianDomain` (and `TankDomain`) rejects nonfinite or non-increasing
+  bounds, nonpositive lengths and nonpositive cell counts with an
+  `ArgumentError`, instead of building an invalid mesh. `ramp_profile`
+  rejects a zero, empty or nonfinite `direction` instead of returning `NaN`.
+- Documentation: `EulerBernoulliBeam.ωn1` is the first nonzero free-free
+  frequency of a uniform dry beam (the docstring said clamped-free), and the
+  membrane `mᵨ` has units of metres (the docstring said dimensionless).
 - Physics residuals now subtract nonzero Gridap RHS contributions and accept
   absent zero-forcing contributions in single-entity and coupling forms.
 - Integration domains not covered by a physics entity (C/DG skeletons such as `:Λη`, damping zones, `:Γlateral`, joints) now use the highest entity quadrature degree instead of 2, so higher-order plate skeletons are no longer under-integrated. Derived measure keys (`:dΓd_i`, `:dΛη_i`, joint measures) use the same value via a new `:default` entry of the degree dictionary instead of a hard-coded 4. Since [PR#59](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/59).

@@ -6,7 +6,9 @@ Parameters for an nD membrane model, normalised by fluid density `ρw`.
 The membrane manifold can be 1D or 2D, embedded in a 2D or 3D fluid.
 Weak forms are written in a dimension-agnostic way and evaluated on
 `space_domain_symbol`.  The structural damping form uses stiffness-proportional
-Rayleigh damping with coefficient `τ`.
+Rayleigh damping with coefficient `τ`. A 1D membrane in a 2D fluid represents
+a slice per unit transverse width, rather than a separate physical line mass.
+Negative `τ` is allowed and represents active, energy-injecting damping.
 
 `mass`, `damping`, `stiffness`, and `rhs` are inherited from
 [`AbstractHydroelasticStructure`](@ref); this file only supplies the
@@ -15,7 +17,7 @@ membrane's elastic operator, [`stiffness_operator`](@ref) (pre-tension), via
 
 # Fields
 - `L::Float64`         — Characteristic membrane length [m]
-- `mᵨ::Float64`        — Mass per unit manifold measure / ρw [dimensionless]
+- `mᵨ::Float64`        — Surface mass density / ρw [m]
 - `Tᵨ::Float64`        — Pre-tension / ρw [m³/s²]
 - `τ::Float64`         — Stiffness-proportional structural damping coefficient; default 0
 - `g::Float64`         — Gravitational acceleration [m/s²]; default 9.81

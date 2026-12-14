@@ -1,3 +1,25 @@
+function _validate_resonator_parameter(name::Symbol, value)
+    value isa Real && isfinite(value) || throw(ArgumentError(
+        "resonator $name must be a finite real value (got $value)"))
+    return value
+end
+
+function _validate_resonator_density(ρw)
+    _validate_resonator_parameter(:ρw, ρw)
+    ρw > 0 || throw(ArgumentError(
+        "resonator ρw must be positive (got $ρw)"))
+    return ρw
+end
+
+# Real undamped frequency √(K/M), or `nothing` when it is not a real number:
+# M = 0 (no inertia) or K/M < 0 (signs differ, so the root is imaginary).
+function _resonator_frequency(M::Real, K::Real)
+    iszero(M) && return nothing
+    r = K / M
+    r < 0 && return nothing
+    return sqrt(Float64(r))
+end
+
 """
     ResonatorSingle <: PhysicsParameters
 
@@ -16,7 +38,15 @@ The resonator couples to the surrounding fluid via a delta-function
 - `host_domain_symbol::Symbol` — Triangulation key for the host domain; default `:Γη`
 - `delta_domain_symbol::Symbol` — DiractDelta key; default `:δ_p`
 - `fe::FESpaceConfig` — FE space parameters
-- `ωn1::Float64` — Undamped natural frequency [rad/s], derived as `√(K/M)`
+- `ωn1::Union{Float64,Nothing}` — Undamped natural frequency [rad/s],
+  derived as `√(K/M)`; `nothing` when `M = 0` or `K/M < 0`, where no real
+  frequency exists. May be supplied explicitly as a finite real value,
+  except when `M = 0`.
+
+`M`, `K`, and `C` may be signed or zero, but must be finite. Negative `C`
+models active, energy-injecting damping, and the usual real frequency and
+damping-ratio interpretation assumes `M > 0` and `K ≥ 0`. `ρw` must be
+finite and positive. Invalid values raise `ArgumentError`.
 
 See also: [`resonator_array`](@ref)
 """
@@ -25,11 +55,27 @@ See also: [`resonator_array`](@ref)
     K::Float64
     C::Float64     = 0.0
     ρw::Float64    = 1025.0
-    ωn1::Float64   = sqrt(K / M)
+    ωn1::Union{Float64,Nothing} = _resonator_frequency(M, K)
     symbol::Symbol = :q
     host_domain_symbol::Symbol = :Γη
     delta_domain_symbol::Symbol = :δ_p
     fe::FESpaceConfig = FESpaceConfig()
+    function ResonatorSingle(M, K, C, ρw, ωn1, symbol, host_domain_symbol,
+                             delta_domain_symbol, fe)
+        for (name, value) in ((:M, M), (:K, K), (:C, C))
+            _validate_resonator_parameter(name, value)
+        end
+        _validate_resonator_density(ρw)
+        if !isnothing(ωn1)
+            iszero(M) && throw(ArgumentError(
+                "resonator ωn1 must be nothing when M is zero (got $ωn1)"))
+            ωn1 isa Real && isfinite(ωn1) || throw(ArgumentError(
+                "resonator ωn1 must be a finite real value or nothing " *
+                "(got $ωn1 for K/M = $(K / M))"))
+        end
+        new(M, K, C, ρw, ωn1, symbol, host_domain_symbol,
+            delta_domain_symbol, fe)
+    end
 end
 
 variable_symbol(s::ResonatorSingle) = s.symbol
@@ -74,7 +120,11 @@ function print_parameters(resn::ResonatorSingle)
     @printf("[VAL] M = %.4f kg\n", resn.M)
     @printf("[VAL] K = %.4f N/m\n", resn.K)
     @printf("[VAL] C = %.4f Ns/m\n", resn.C)
-    @printf("[VAL] ωn1 = %.4f rad/s\n", resn.ωn1)
+    if isnothing(resn.ωn1)
+        println("[VAL] ωn1 = <no real frequency> rad/s")
+    else
+        @printf("[VAL] ωn1 = %.4f rad/s\n", resn.ωn1)
+    end
     @printf("[VAL] delta_domain_symbol = %s\n", resn.delta_domain_symbol)
     println()
 end
@@ -123,6 +173,8 @@ function resonator_array(N::Int, M::Real, K::Real, C::Real;
     N > 0 || throw(ArgumentError("N must be positive (got $N)"))
     length(delta_domain_symbols) == N || throw(ArgumentError(
     "delta_domain_symbols must be of length N (got $(length(delta_domain_symbols)))"))
+    length(variable_symbols) == N || throw(ArgumentError(
+    "variable_symbols must be of length N (got $(length(variable_symbols)))"))
     ResonatorArray([ResonatorSingle(
             M=M, 
             K=K, 
@@ -164,8 +216,10 @@ function resonator_array(N::Int, M::Vector{<:Real}, K::Vector{<:Real},
     fe::FESpaceConfig=FESpaceConfig(),
     forced::Bool=false)
     N > 0 || throw(ArgumentError("N must be positive (got $N)"))
-    (length(M) == N && length(K) == N && length(C) == N && length(delta_domain_symbols) == N) ||
-    throw(ArgumentError("M, K, C, and delta_domain_symbols must be of length N"))
+    (length(M) == N && length(K) == N && length(C) == N &&
+     length(delta_domain_symbols) == N && length(variable_symbols) == N) ||
+    throw(ArgumentError("M, K, C, delta_domain_symbols, and " *
+                        "variable_symbols must be of length N"))
     ResonatorArray([ResonatorSingle(
     M=m, 
     K=k, 

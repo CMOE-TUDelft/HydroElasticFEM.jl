@@ -13,6 +13,57 @@ import HydroElasticFEM.Physics as P
   @test resn_def.ωn1 ≈ sqrt(5.9e3 / 1e3)
 end
 
+# Contract from d1b67d7, as accepted by the coordinator (s3-00-integration):
+# signed or zero finite M, K and C; finite ρw > 0; ωn1 = √(K/M) as a
+# Float64, or `nothing` when M = 0 or K/M < 0. Oracle: closed-form √(K/M).
+@testset "Resonator parameter contract" begin
+  quiet(r) = redirect_stdout(() -> P.print_parameters(r), devnull)
+  for (M, K, expected) in ((1.0, -4.0, nothing), (-1.0, 4.0, nothing),
+                           (-1.0, -4.0, 2.0), (1.0, 0.0, 0.0),
+                           (4.0, 9.0, 1.5))
+    r = P.ResonatorSingle(M=M, K=K, C=-3.0, ρw=2.0)
+    @test r.C == -3.0
+    @test r.ωn1 == expected
+    @test only(P.resonator_array(1, M, K, -3.0; ρw=2.0)).ωn1 == expected
+    @test only(P.resonator_array(1, [M], [K], [-3.0]; ρw=2.0)).ωn1 ==
+          expected
+    @test quiet(r) === nothing
+  end
+  for K in (0.0, 4.0, -4.0)
+    r = P.ResonatorSingle(M=0.0, K=K)
+    @test isnothing(r.ωn1)
+    @test isnothing(only(P.resonator_array(1, 0.0, K, 0.0)).ωn1)
+    @test quiet(r) === nothing
+  end
+
+  # Explicit ωn1: finite real (converted to Float64) or nothing.
+  @test P.ResonatorSingle(M=1.0, K=1.0, ωn1=3).ωn1 === 3.0
+  @test isnothing(P.ResonatorSingle(M=1.0, K=1.0, ωn1=nothing).ωn1)
+  @test_throws ArgumentError P.ResonatorSingle(M=0.0, K=1.0, ωn1=1.0)
+  @test_throws ArgumentError P.ResonatorSingle(M=1.0, K=-1.0, ωn1=2im)
+  @test_throws ArgumentError P.ResonatorSingle(M=1.0, K=1.0, ωn1=Inf)
+  # K/M overflows Float64, so no finite default frequency exists.
+  @test_throws ArgumentError P.ResonatorSingle(M=nextfloat(0.0),
+                                                K=floatmax(Float64))
+
+  @test_throws ArgumentError("resonator ρw must be positive (got -1.0)") (
+    P.ResonatorSingle(M=1.0, K=1.0, ρw=-1.0))
+  for (name, value) in ((:M, Inf), (:K, NaN), (:C, -Inf),
+                        (:ρw, Inf), (:ρw, 0.0), (:ρw, -1025.0))
+    params = merge((M=1.0, K=2.0, C=0.0, ρw=1.0),
+                   NamedTuple{(name,)}((value,)))
+    @test_throws ArgumentError P.ResonatorSingle(; params...)
+    @test_throws ArgumentError P.resonator_array(
+      1, params.M, params.K, params.C; ρw=params.ρw)
+    @test_throws ArgumentError P.resonator_array(
+      1, [params.M], [params.K], [params.C]; ρw=params.ρw)
+  end
+  @test_throws ArgumentError P.resonator_array(2, 1.0, 1.0, 0.0;
+                                               variable_symbols=[:q1])
+  @test_throws ArgumentError P.resonator_array(
+    2, [1.0, 1.0], [1.0, 1.0], [0.0, 0.0]; variable_symbols=[:q1])
+end
+
 @testset "resonator_array" begin
   arr = P.resonator_array(3, 100.0, 500.0, 10.0; delta_domain_symbols=[:δ1, :δ2, :δ3])
   @test length(arr) == 3

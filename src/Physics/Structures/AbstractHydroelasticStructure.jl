@@ -45,6 +45,7 @@ operator (membrane tension, Euler-Bernoulli bending, or a combination) and
 ``k_{\\mathrm{extra}}`` collects any additional stiffness contribution that
 should *not* be scaled by the stiffness-proportional Rayleigh damping
 coefficient `τ` (e.g. rotational-spring joints).
+Negative `τ` is permitted and can inject energy rather than dissipating it.
 
 Concrete subtypes get `mass`, `damping`, `stiffness`, and `rhs` for free by
 implementing only:

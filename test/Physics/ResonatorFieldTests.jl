@@ -115,6 +115,32 @@ end
     @test P.effective_mass_density(rg, 1.0, Point(0.0, 0.0)) ≈ 2.0 * 4 / 3
   end
 
+  # Contract from d1b67d7, as accepted by the coordinator: signed finite
+  # M, K, C, n; finite ρw > 0. Oracle: the closed-form effective mass
+  # n M (K - iωC) / (ρw (K - iωC - ω²M)), evaluated by hand.
+  @testset "signed and nonfinite parameters" begin
+    signed = P.ResonatorField(M=-1.0, K=-2.0, C=-3.0, n=-4.0, ρw=5.0)
+    # ω = 1: K - iωC = -2 + 3i, denominator -2 + 3i + 1.
+    @test P.effective_mass_density(signed, 1.0) ≈
+          (-4 * -1 / 5) * (-2 + 3im) / (-2 + 3im + 1)
+    @test P.has_damping_form(signed)
+    # Singular elimination: K - iωC - ω²M = 0 exactly.
+    @test_throws DomainError P.effective_mass_density(
+      P.ResonatorField(M=1.0, K=0.0), 0.0)
+    @test_throws DomainError P.effective_mass_density(
+      P.ResonatorField(M=1.0, K=4.0), 2.0)
+    for (name, value) in ((:M, Inf), (:K, NaN), (:C, -Inf), (:n, Inf),
+                          (:ρw, 0.0), (:ρw, -1.0), (:ρw, Inf))
+      params = merge((M=1.0, K=2.0, C=0.0, n=1.0, ρw=1.0),
+                     NamedTuple{(name,)}((value,)))
+      @test_throws ArgumentError P.ResonatorField(; params...)
+    end
+    # Documented limitation: function-valued parameters are not validated
+    # pointwise, so a nonfinite value propagates instead of throwing.
+    rf_nan = P.ResonatorField(M=1.0, K=x -> NaN)
+    @test isnan(P.effective_mass_density(rf_nan, 1.0, Point(0.0)))
+  end
+
   @testset "dispersion of a beam with a uniform field" begin
     k0_h, _ = _rf_fe_k(nothing)
     k0 = _rf_exact_k(nothing)

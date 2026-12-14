@@ -87,6 +87,12 @@ import HydroElasticFEM.AssemblyContexts as AC
     C = coupled(P.damping, P.damping)
     @test C ≈ (2 * 7 / 4) * spring_ref rtol=1e-12
     @test minimum(eigvals(Symmetric(C))) ≥ -1e-12
+    # Signed (active) dashpot: same hand-assembled block, negated.
+    active = P.ResonatorField(M=3.0, K=5.0, C=-7.0, n=2.0, ρw=4.0)
+    Cactive = Matrix(assemble_matrix(
+      (u, v) -> P.damping(active, dom, fieldmap(u), fieldmap(v)) +
+                P.damping(active, mem, dom, fieldmap(u), fieldmap(v)), XX, YY))
+    @test Cactive ≈ -(2 * 7 / 4) * spring_ref rtol=1e-12
   end
 
   @testset "Timoshenko rigid rotation and inertia" begin
