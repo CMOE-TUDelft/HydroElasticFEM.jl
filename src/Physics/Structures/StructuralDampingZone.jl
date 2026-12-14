@@ -1,4 +1,4 @@
-using LinearAlgebra: norm
+import LinearAlgebra as LA
 
 # =============================================================================
 # StructuralDampingZone.jl
@@ -109,7 +109,7 @@ function ramp_profile(; x_start::Real, x_end::Real, power::Real=2,
   end
   d = Tuple(Float64.(direction))
   isempty(d) && throw(ArgumentError("direction must be nonempty and nonzero"))
-  magnitude = norm(d)
+  magnitude = LA.norm(d)
   (isfinite(magnitude) && magnitude > 0) ||
     throw(ArgumentError("direction must have a finite, nonzero norm"))
   d = d ./ magnitude

@@ -150,9 +150,12 @@ function _checked_cartesian_domain(
 ) where {D, F <: Function}
   for i in 1:D
     (isfinite(mins[i]) && isfinite(maxs[i]) && mins[i] < maxs[i]) ||
-      throw(ArgumentError("CartesianDomain axis $i requires finite bounds with min < max; got $(mins[i]), $(maxs[i])."))
-    parts[i] > 0 ||
-      throw(ArgumentError("CartesianDomain axis $i requires a positive cell count; got $(parts[i])."))
+      throw(ArgumentError(
+        "CartesianDomain axis $i requires finite bounds with min < max; " *
+        "got $(mins[i]), $(maxs[i])."))
+    parts[i] > 0 || throw(ArgumentError(
+      "CartesianDomain axis $i requires a positive cell count; " *
+      "got $(parts[i])."))
   end
   CartesianDomain{D, F}(mins, maxs, parts, map, periodic)
 end
