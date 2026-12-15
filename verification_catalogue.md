@@ -83,6 +83,152 @@ not a coupled free-surface/hydroelastic validation or literature comparison.
 Its exact solution and boundary data are derived from separation of variables
 and the Airy dispersion relation, respectively.
 
+## Membrane–fluid dispersion relation
+
+**Status:** implemented. Full sweep:
+[`verification/membrane_dispersion_convergence.jl`](verification/membrane_dispersion_convergence.jl);
+bounded test: `test/Verification/MembraneDispersionTests.jl` (about 23 s
+at `-O1`, one thread). This is the first independent oracle for the
+production coupled fluid–structure frequency-domain operator, as assembled
+by `Simulation.build_problem`.
+
+**Model.** 2D cell `0 < x < L`, `0 < z < h`, periodic in x
+(`TankDomain(...; is_periodic=(true, false))`), one `StructureDomain`
+covering the whole top boundary, `PotentialFlow` on `Ω` and `Membrane` on
+`Γη`. There is no damping, forcing, radiation BC or `FreeSurface` entity.
+The package weak form, read from `Physics/Fluid/PotentialFlow.jl`,
+`Physics/Structures/AbstractHydroelasticStructure.jl`, `Membrane.jl` and
+`CouplingTerms.jl`, is
+
+```text
+∫Ω ∇w·∇ϕ                                   (PotentialFlow stiffness)
+∫Γ mᵨ v ηₜₜ + g v η + Tᵨ ∇v·∇η             (Membrane mass, stiffness)
+∫Γ v ϕₜ − w ηₜ                             (PotentialFlow–Structure damping)
+```
+
+with `∂ₜ → −iω` (`weakform = −ω² mass − iω damping + stiffness`,
+`Physics.jl`). The membrane carries the hydrostatic term `g v η` itself, and
+the fluid density is divided out (`mᵨ` [m], `Tᵨ` [m³/s²]). Integrating by
+parts gives the strong form
+
+```text
+Δϕ = 0,  ∂zϕ = 0 at z = 0,  ∂zϕ = −iω η  (= ∂ₜη) at z = h,
+−ω² mᵨ η − Tᵨ ∂ₓₓη + g η − iω ϕ = 0 at z = h.
+```
+
+**Independent solution.** Separation of variables, with no package
+routines: `ϕ = A cosh(kz) e^{ikx}`, `η = B e^{ikx}`. The kinematic condition
+gives `B = iAk sinh(kh)/ω`, and the dynamic condition then gives
+
+```text
+ω² (1 + mᵨ k tanh kh) = (g k + Tᵨ k³) tanh kh.
+```
+
+This confirms the expected form; the code applies no sign correction.
+`mᵨ = Tᵨ = 0` gives `ω² = g k tanh kh`.
+
+**Method (a), generalized eigenproblem.** `k = 2π/L` with `L` one
+wavelength. `build_problem` is called at `ω = 1, 2` to recover the real
+coefficient matrices of `A(ω) = K − iωC − ω²M`. A third call at `ω = 3`
+checks that `A` is exactly quadratic (defect ≤ 2e-16). The test asserts the
+block structure the derivation needs: `Mϕ· = 0`, `Cϕϕ = Cηη = 0`,
+`Kϕη = 0` exactly, and `Cηϕ = −Cϕηᵀ`. Eliminating `ϕ` gives
+
+```text
+Kηη η = ω² (Mηη − Cηϕ Kϕϕ⁺ Cϕη) η,   with ∫η = 0.
+```
+
+`Kϕϕ⁺` is applied through the augmented, zero-mean Neumann system (sparse
+LU). `∫η = 0` is the constant-test row of the `ϕ` block, i.e.
+incompressibility. The reduced problem is symmetric (asymmetry ≤ 5e-16)
+and is solved densely. The `k` mode is the eigenvector with the largest
+`M`-weighted projection onto the nodal interpolants of `cos kx` and
+`sin kx` (captured fraction ≥ 0.999999997). The pair is degenerate, as
+reflection symmetry requires. Only Gridap assembly and LinearAlgebra are
+used outside the operator under test.
+
+**βₕ.** With the membrane on the whole surface, `Γκ` carries no
+`FreeSurface` entity, so no `βₕ`/`αₕ` term is assembled. For the
+`mᵨ = Tᵨ = 0` limit, the `PotentialFlow + FreeSurface` path is also run.
+Eliminating `κ` (its block `βₕ g Mκκ` is invertible) gives
+`Kϕϕ ϕ = (ω²/g)[(1−βₕ) M_Γ + βₕ B Mκ⁻¹ Bᵀ] ϕ`. When `κ` and the trace of
+`ϕ` share the same space, `B Mκ⁻¹ Bᵀ = M_Γ`, so the discrete eigenvalue does
+not depend on `βₕ`. Observed: `βₕ = 0.5`, `βₕ = 1` and
+`Membrane(mᵨ=Tᵨ=0)` agree to ≤ 2e-14 relative. That agreement is a
+consistency check between package paths; the oracle is the closed form.
+
+**Expected rate and assumptions.** The rate is `|ω_h − ω|/ω = O(h^{2p})` for
+Lagrange order `p`. Assumptions:
+- a conforming Galerkin discretization of a self-adjoint, positive
+  eigenproblem with an analytic eigenfunction;
+- a uniform affine mesh;
+- quadrature degree `2p` (`get_integration_degrees`), which is exact for
+  every form here on rectangles.
+
+The Rayleigh quotient is `a(η)/(m(η) + A(η))`, where the added mass
+`A(η) = sup_ϕ [2(ϕ,η)_Γ − ‖∇ϕ‖²]` is underestimated by a discrete `ϕ`
+space. Min–max therefore gives `ω_h ≥ ω`, and the error decreases
+monotonically on nested meshes. The test asserts both.
+
+**Results** (`L = 1 m`, `g = 9.81`, `mᵨ = 0.05 m`, `Tᵨ = 0.25 m³/s²`; the
+membrane terms are O(1): `mᵨk tanh kh ≈ 0.31`, `Tᵨk² ≈ g`). Mesh
+`nx × ny` with `ny = nx/2` (deep, `kh = 3`) or `ny = nx/8` (shallow,
+`kh = 0.3`). The `ω_h − ω` columns give relative errors; rates are
+`log₂(e_h/e_{h/2})`.
+
+| nx | deep P1 | rate | shallow P1 | rate | deep P2 | rate | shallow P2 | rate |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 8 | 3.278e-2 | – | 3.989e-2 | – | 3.056e-4 | – | 3.564e-4 | – |
+| 16 | 8.082e-3 | 2.020 | 9.826e-3 | 2.021 | 1.965e-5 | 3.959 | 2.280e-5 | 3.966 |
+| 32 | 2.013e-3 | 2.005 | 2.447e-3 | 2.006 | 1.237e-6 | 3.990 | 1.434e-6 | 3.991 |
+| 64 | 5.027e-4 | 2.001 | 6.111e-4 | 2.001 | 7.744e-8 | 3.997 | 8.975e-8 | 3.998 |
+| 128 | 1.257e-4 | 2.000 | 1.527e-4 | 2.000 | | | | |
+
+Free-surface limit `mᵨ = Tᵨ = 0` (identical for `Membrane` and for
+`FreeSurface` with `βₕ = 0.5` and `βₕ = 1`):
+
+| nx | deep P1 | rate | shallow P1 | rate | deep P2 | rate | shallow P2 | rate |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 8 | 2.581e-2 | – | 2.903e-2 | – | 2.326e-4 | – | 2.488e-4 | – |
+| 16 | 6.358e-3 | 2.021 | 7.179e-3 | 2.016 | 1.500e-5 | 3.954 | 1.592e-5 | 3.966 |
+| 32 | 1.583e-3 | 2.006 | 1.790e-3 | 2.004 | 9.452e-7 | 3.988 | 1.001e-6 | 3.991 |
+| 64 | 3.955e-4 | 2.001 | 4.471e-4 | 2.001 | 5.920e-8 | 3.997 | 6.266e-8 | 3.998 |
+| 128 | 9.884e-5 | 2.000 | 1.117e-4 | 2.000 | | | | |
+
+All errors are positive (`ω_h > ω`) and decrease monotonically. The
+asymptotic regime is reached: the last rates are within 0.002 (P1) and
+0.003 (P2) of `2p`.
+
+**Error budget.** Absolute and relative tolerances are given separately.
+- *Oracle evaluation:* the closed form costs a few flops, so its relative
+  error is about 1e-15.
+- *Coefficient extraction:* the defect is ≤ 2e-16 relative (test threshold
+  1e-13).
+- *Condensation and eigensolver:* backward-stable direct methods; the
+  measured asymmetry is ≤ 5e-16 (threshold 1e-12). The resulting ω error is
+  ≪ 1e-10, far below the smallest FE error used (7.7e-8).
+- *Bounded test thresholds:*
+  - `rates > 2p − 0.25`;
+  - last rate within `0.03p` of `2p` (observed deviation ≤ 0.006 for P1
+    and ≤ 0.010 for P2 at the tested levels);
+  - finest relative error `< 2.5e-3` (deep P1, nx = 32, observed 2.01e-3),
+    `< 3e-3` (shallow P1, 2.45e-3) and `< 1e-4` (deep P2, nx = 16,
+    1.96e-5);
+  - free-surface limit at nx = 16 below the 1% acceptance criterion;
+  - cross-path agreement `rtol = 1e-10` (observed ≤ 2e-14);
+  - `ω_h > ω` and monotone decrease are asserted without slack: the
+    smallest error, 7.7e-8, is ≥ 1e4 × the roundoff floor.
+
+**Sensitivity (mutation check, not committed).** The bounded test fails
+for:
+- `g` halved in the membrane hydrostatic term (errors ≈ −13%, rates ≈ 0);
+- `Tᵨ` scaled by 1.01 in `stiffness_operator` (P1 rates 1.74/1.23, P2
+  rates 1.31/0.16).
+
+**Limitations.** Only uniform Cartesian meshes, one wavenumber per cell
+(`j = 1`), `τ = 0` and the 1D membrane in 2D are covered. 3D, the time
+domain, resonators, damping zones and non-periodic ends are not exercised.
+
 ## Existing analytical and limit checks
 
 The repository also contains focused analytical/limit checks for:
