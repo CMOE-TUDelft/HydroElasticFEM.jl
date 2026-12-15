@@ -55,12 +55,19 @@ end
 Time-domain integration parameters.
 
 # Fields
-- `Δt::Float64` — time step
-- `t₀::Float64` — start time (default 0.0)
-- `tf::Float64` — final time
+- `Δt::Float64` — time step [s]; must be finite and positive
+- `t₀::Float64` — start time [s]; default 0.0
+- `tf::Float64` — final time [s]; must be greater than `t₀`
 - `scheme::Symbol` — time integrator: `:generalized_alpha` (default, uses `ρ∞`)
   or `:newmark` (uses `γ`, `β`)
-- `ρ∞::Float64` — spectral radius for Generalized-α (default 1.0)
+- `ρ∞::Float64` — spectral radius at infinite frequency for Generalized-α,
+  in `[0, 1]`; default 1.0 (no numerical dissipation). It is checked for
+  either scheme.
+
+Values outside these ranges (including `NaN` and `±Inf`) raise an
+`AssertionError` at construction. Gridap's integrator would otherwise clamp
+`ρ∞` to `[0, 1]` while [`time_integration_parameters`](@ref) (and so `αₕ`)
+used the unclamped value.
 - `γ::Float64`, `β::Float64` — Newmark parameters (default 0.5, 0.25; only
   used when `scheme = :newmark`)
 - `αₕ` — stabilized free-surface parameter.  `nothing` (default) computes it
@@ -86,8 +93,9 @@ Time-domain integration parameters.
     u0t = nothing
     u0tt = nothing
 
-    @assert Δt > 0 "Δt must be positive"
+    @assert isfinite(Δt) && Δt > 0 "Δt must be finite and positive (got $Δt)"
     @assert tf > t₀ "tf must be greater than t₀"
+    @assert 0 ≤ ρ∞ ≤ 1 "ρ∞ must be in [0, 1] (got $ρ∞)"
     @assert scheme in (:generalized_alpha, :newmark) "scheme must be :generalized_alpha or :newmark"
     @assert αₕ isa Union{Nothing, Float64} || αₕ === :auto "αₕ must be nothing, a number, or :auto"
 end

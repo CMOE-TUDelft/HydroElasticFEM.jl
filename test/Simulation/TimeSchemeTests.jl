@@ -494,3 +494,30 @@ end
     end
   end
 end
+
+# Contract (TimeConfig docstring, PI decision (a) in s3-00b): `Δt` is
+# finite and positive; `ρ∞` is a real number in [0, 1]. Values outside
+# these ranges are rejected at construction, so the integrator (Gridap
+# would clamp ρ∞ to [0, 1] with a warning and pass NaN through) and
+# `time_integration_parameters` (which feeds αₕ) cannot disagree.
+# Evidence level: unit (contract).
+@testset "TimeConfig — Δt and ρ∞ ranges (contract)" begin
+  for Δt in (0.0, -0.1, NaN, Inf, -Inf)
+    @test_throws AssertionError(
+      "Δt must be finite and positive (got $Δt)"
+    ) PH.TimeConfig(Δt = Δt, tf = 1.0)
+  end
+  for ρ∞ in (-0.5, 1.5, NaN, Inf, -Inf, prevfloat(0.0), nextfloat(1.0))
+    @test_throws AssertionError(
+      "ρ∞ must be in [0, 1] (got $ρ∞)"
+    ) PH.TimeConfig(Δt = 0.1, tf = 1.0, ρ∞ = ρ∞)
+  end
+  # The closed range is accepted, endpoints included, for either scheme
+  # (ρ∞ is only used by :generalized_alpha but is always checked).
+  for ρ∞ in (0.0, 0.5, 1.0)
+    @test PH.TimeConfig(Δt = 0.1, tf = 1.0, ρ∞ = ρ∞).ρ∞ === ρ∞
+    @test PH.TimeConfig(Δt = 0.1, tf = 1.0, ρ∞ = ρ∞,
+                        scheme = :newmark).ρ∞ === ρ∞
+  end
+  @test PH.TimeConfig(Δt = floatmin(), tf = 1.0).Δt === floatmin()
+end

@@ -68,6 +68,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nonnegative and must be `nothing` when `K/M < 0` (it was accepted with any
   sign). The vector `resonator_array` names the offending entry (e.g.
   `K[2]`) and both helpers name the argument whose length differs from `N`.
+- `TimeConfig` rejects a nonfinite `Δt` (`Inf` was accepted) and a
+  generalized-α `ρ∞` outside `[0, 1]`, including `NaN`, with an
+  `AssertionError` that names the value. Gridap clamped such a `ρ∞` (with a
+  warning, and passed `NaN` through), while `time_integration_parameters`,
+  and so the automatic `αₕ`, used the unclamped value. The docstring states
+  the ranges.
 
 ### Fixed
 - `ResonatorSingle(M = …, K = …)` with a non-real `M` or `K` (e.g. a string,
