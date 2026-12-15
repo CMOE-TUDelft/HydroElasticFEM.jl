@@ -159,6 +159,11 @@ Each entity uses the triangulation from trians[entity.domain_symbol].
 - `Y::MultiFieldFESpace` — test space
 - `fmap::Dict{Symbol,Int}` — field-symbol to positional-index map
 
+Fields are numbered in the order of `entities` (never reordered). A
+`ResonatorArray` must not provide the first of several fields: put it after
+its host structure, or an `ArgumentError` is thrown (Gridap cannot assemble
+a leading `ConstantFESpace` block together with other blocks).
+
 # Example
 ```julia
 X, Y, fmap = build_fe_spaces([fluid, fsurf, mem], trians)
@@ -172,11 +177,16 @@ function build_fe_spaces(entities,
     trial_spaces = SingleFieldFESpace[]
     fmap = Dict{Symbol, Int}()
     idx  = 0
+    leading_resonators = nothing   # (position, symbols) if first block
 
     for (ientity, entity) in enumerate(entities)
         if entity isa P.ResonatorArray
             resn = entity.resonators
             isempty(resn) && throw(ArgumentError("Resonator array at position $ientity of the `entities` collection must be non-empty."))
+            if sum(num_free_dofs, test_spaces; init=0) == 0
+                leading_resonators =
+                    (ientity, P.variable_symbol.(resn))
+            end
             # Resonators of one array may be hosted on different structures
             # (each couples to the structure on its host domain).
             domain_symbol = resn[1].host_domain_symbol
@@ -214,6 +224,17 @@ function build_fe_spaces(entities,
         else
             throw(ArgumentError("Unsupported entity type in `build_fe_spaces`: $(typeof(entity))"))
         end
+    end
+
+    if leading_resonators !== nothing && length(test_spaces) > 1
+        pos, syms = leading_resonators
+        throw(ArgumentError(
+            "ResonatorArray at position $pos of `entities` (fields " *
+            join(repr.(syms), ", ") * ") would be the first FE field of " *
+            "a multi-field space. Gridap cannot assemble a resonator " *
+            "ConstantFESpace as the first of several fields. Place the " *
+            "ResonatorArray after its host structure, e.g. " *
+            "[fluid, free_surface, structure, resonators]."))
     end
 
     Y = MultiFieldFESpace(test_spaces)

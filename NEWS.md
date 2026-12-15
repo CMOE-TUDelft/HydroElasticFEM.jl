@@ -72,6 +72,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `nothing` or a complex number) raised a `MethodError` from the `ωn1`
   default before validation ran; it now raises the contract's
   `ArgumentError` naming the parameter and its value.
+- `build_fe_spaces` (and so `build_problem`/`simulate`) rejects a
+  `ResonatorArray` that would be the first of several FE fields (e.g.
+  `[resonators, structure]`) with an `ArgumentError` that names the array and
+  asks for host-first order. Before, Gridap 0.20.7 failed later in assembly
+  with `UndefVarError: A not defined` (its `BlockMap` cannot mix the
+  `ConstantFESpace` and Lagrangian cell-DOF types). Fields are not reordered,
+  so the entity order still fixes the DOF order. A `ResonatorField` may come
+  before its host.
 - `CartesianDomain` (and `TankDomain`) rejects nonfinite or non-increasing
   bounds, nonpositive lengths and nonpositive cell counts with an
   `ArgumentError`, instead of building an invalid mesh. `ramp_profile`

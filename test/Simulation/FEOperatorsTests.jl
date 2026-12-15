@@ -392,17 +392,44 @@ end
   @test weighted * ones(4) ≈ zeros(4) atol=1e-12
   @test eigmin(Hermitian(weighted)) >= -1e-12
 
-  # Unresolved with Gridap 0.20.7: BlockMap cannot infer mixed UnitRange/Vector
-  # DOF blocks when the constant resonator field is first. Host-first works.
-  reversed = Physics.PhysicsParameters[ra, mem]
-  Xr, Yr, fr = HydroElasticFEM.Simulation.build_fe_spaces(
-    reversed, trians, HydroElasticFEM.ParameterHandler.FreqDomainConfig())
-  @test fr == Dict(:q1 => 1, :η_m => 2)
-  pr = [1; 1 .+ sortperm(real.(get_free_dof_values(
-    interpolate(x -> x[1], Yr[2]))))]
-  kr(x, y) = Physics.stiffness(ra, dom, WF.FieldMap(x, fr),
-    WF.FieldMap(y, fr)) + Physics.stiffness(ra, mem, dom,
-    WF.FieldMap(x, fr), WF.FieldMap(y, fr))
-  @test_broken isapprox(Matrix(assemble_matrix(kr, Xr, Yr))[pr, pr],
-    spring; atol=1e-12, rtol=0)
+  # Resonator-first ordering is rejected up front. With a resonator
+  # ConstantFESpace as the first multi-field block, Gridap 0.20.7's BlockMap
+  # cannot type the mixed UnitRange/Vector cell-DOF blocks and assembly fails
+  # with an UndefVarError deep in Gridap. Field order is the public
+  # entity-order contract, so build_fe_spaces does not reorder.
+  for cfg in (HydroElasticFEM.ParameterHandler.FreqDomainConfig(),
+              HydroElasticFEM.ParameterHandler.TimeDomainConfig())
+    err = @test_throws ArgumentError HydroElasticFEM.Simulation.build_fe_spaces(
+      Physics.PhysicsParameters[ra, mem], trians, cfg)
+    msg = sprint(showerror, err.value)
+    @test occursin("ResonatorArray at position 1", msg)
+    @test occursin(":q1", msg)
+    @test occursin("after its host structure", msg)
+  end
+end
+
+@testset "Resonator field before its host: ordering and P1 spring block" begin
+  # Unlike ResonatorArray, a ResonatorField lives in a Lagrangian space, so
+  # it may precede its host. Oracle (hand-derived): on Γη = [0,2] with two P1
+  # cells of length 1, ∫NᵢNⱼ = (1/6)[2 1 0; 1 4 1; 0 1 2] =: Mg. With
+  # nK/ρw = 1·6/2 = 3, k(q,η;ξ,v) = 3∫(q-η)(ξ-v) gives 3[Mg -Mg; -Mg Mg].
+  tank = Geometry.TankDomain(L=2., H=1., nx=2, ny=1,
+    structure_domains=[Geometry.StructureDomain(L=2., x₀=[0., 1.])])
+  trians = Geometry.build_triangulations(tank, Geometry.build_model(tank))
+  dom = Geometry.get_integration_domains(trians; degree=2)
+  mem = Physics.Membrane(L=2., mᵨ=2., Tᵨ=3., g=4.)
+  rf = Physics.ResonatorField(M=3., K=6., C=4., n=1., ρw=2.)
+  X, Y, fmap = HydroElasticFEM.Simulation.build_fe_spaces(
+    Physics.PhysicsParameters[rf, mem], trians,
+    HydroElasticFEM.ParameterHandler.FreqDomainConfig())
+  @test fmap == Dict(:q => 1, :η_m => 2)
+  xs(i) = real.(get_free_dof_values(interpolate(x -> x[1], Y[i])))
+  @test sort(xs(1)) == [0., 1., 2.] && sort(xs(2)) == [0., 1., 2.]
+  perm = [sortperm(xs(1)); 3 .+ sortperm(xs(2))]
+  w(x) = WF.FieldMap(x, fmap)
+  K = Matrix(assemble_matrix((x, y) -> Physics.stiffness(rf, dom, w(x), w(y))
+    + Physics.stiffness(rf, mem, dom, w(x), w(y)), X, Y))[perm, perm]
+  Mg = [2. 1. 0.; 1. 4. 1.; 0. 1. 2.] / 6
+  # Entries are O(1) sums of ≤2 exact Gauss-quadrature products: atol 1e-12.
+  @test K ≈ 3 * [Mg -Mg; -Mg Mg] atol=1e-12 rtol=0
 end

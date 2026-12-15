@@ -205,6 +205,24 @@ import HydroElasticFEM.Geometry as G
     @test fmap[:q2] == 4
     @test length(X) == 4
     @test length(Y) == 4
+
+    # A resonator field may not be the first of several FE fields (Gridap
+    # BlockMap limitation); the error names the entity and the fix.
+    for cfg in (PH.FreqDomainConfig(), PH.TimeDomainConfig())
+      err = @test_throws ArgumentError FEA.build_fe_spaces(
+        Any[resn, fluid, structure], trians, cfg)
+      msg = sprint(showerror, err.value)
+      @test occursin("ResonatorArray at position 1", msg)
+      @test occursin(":q1, :q2", msg)
+    end
+    # Two resonators alone already give two blocks: rejected too.
+    @test_throws ArgumentError FEA.build_fe_spaces(
+      Any[resn], trians, PH.FreqDomainConfig())
+    # One resonator alone is a single block and needs no BlockMap mixing.
+    X1, Y1, f1 = FEA.build_fe_spaces(Any[P.resonator_array(1, 1., 1., 0.)],
+      trians, PH.FreqDomainConfig())
+    @test f1 == Dict(:q1 => 1)
+    @test num_free_dofs(Y1) == 1
   end
 
   # -----------------------------------------------------------------------
