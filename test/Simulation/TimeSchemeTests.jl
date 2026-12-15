@@ -7,6 +7,7 @@ import HydroElasticFEM.Physics as P
 import HydroElasticFEM.ParameterHandler as PH
 import HydroElasticFEM.Geometry as G
 import HydroElasticFEM.AssemblyContexts as AC
+import LinearAlgebra as LA
 
 function _time_test_linear_ode(stiffness, damping, force)
   model = CartesianDiscreteModel((0.0, 1.0), (1,))
@@ -56,6 +57,59 @@ function _average_acceleration_state_samples(samples, u0, u0t, u0tt, Δt)
   end
   return times, displacements, velocities, accelerations
 end
+
+# Generalized-α on the undamped SDOF ü + ω²u = 0 (Chung & Hulbert 1993,
+# J. Appl. Mech. 60:371; the convention of Gridap's GeneralizedAlpha2):
+#   (1-αm) aₙ₊₁ + αm aₙ + ω²((1-αf) uₙ₊₁ + αf uₙ) = 0,
+#   uₙ₊₁ = uₙ + Δt vₙ + Δt²((1/2-β) aₙ + β aₙ₊₁),
+#   vₙ₊₁ = vₙ + Δt((1-γ) aₙ + γ aₙ₊₁),
+# with the parameters below.  In the scaled state x = (u, Δt v, Δt² a)
+# one step is xₙ₊₁ = A(Ω) xₙ, Ω = ωΔt, and (derivation in the S3-04
+# handover; checked with sympy)
+#   det(λI - A) ∝ Ω²(λ+ρ∞)³ + (1+ρ∞)²(λ-1)²((2-ρ∞)λ + 2ρ∞ - 1).
+function _ga_hand_parameters(ρ∞)
+  αf = ρ∞ / (1 + ρ∞)
+  αm = (2ρ∞ - 1) / (1 + ρ∞)
+  γ = 1 / 2 - αm + αf
+  β = (1 - αm + αf)^2 / 4
+  return (αf = αf, αm = αm, γ = γ, β = β)
+end
+
+function _ga_hand_amplification(ρ∞, Ω)
+  αf, αm, γ, β = _ga_hand_parameters(ρ∞)
+  D = (1 - αm) + Ω^2 * (1 - αf) * β
+  # Row of Δt² aₙ₊₁, from the balance with uₙ₊₁ eliminated.
+  a = -[Ω^2, Ω^2 * (1 - αf), αm + Ω^2 * (1 - αf) * (1 / 2 - β)] ./ D
+  u = [1.0, 1.0, 1 / 2 - β] .+ β .* a
+  v = [0.0, 1.0, 1 - γ] .+ γ .* a
+  return permutedims(hcat(u, v, a))
+end
+
+# One step of the package-selected integrator from each scaled basis
+# state.  Δt = 1 and k = Ω² make the scaled and physical states equal.
+function _ga_measured_amplification(ρ∞, Ω)
+  op, _ = _time_test_linear_ode(Ω^2, 0.0, t -> 0.0)
+  tconfig = PH.TimeConfig(Δt = 1.0, tf = 1.0, ρ∞ = ρ∞)
+  solver = SM._ode_solver(tconfig, LUSolver())
+  odeop = Gridap.FESpaces.get_algebraic_operator(op)
+  A = zeros(3, 3)
+  for j in 1:3
+    us0 = ntuple(i -> [i == j ? 1.0 : 0.0], 3)
+    cache = allocate_odecache(solver, odeop, 0.0, us0)
+    state0, cache = ode_start(solver, odeop, 0.0, us0, cache)
+    stateF = copy.(state0)
+    tF, stateF, cache = ode_march!(
+      stateF, solver, odeop, 0.0, state0, cache,
+    )
+    @assert tF ≈ 1.0
+    A[:, j] .= only.(stateF)
+  end
+  return A
+end
+
+_ga_spectral_radius(A) = maximum(abs, LA.eigvals(A))
+# Principal root: the eigenvalue in the upper half-plane (Ω small).
+_ga_principal_root(A) = argmax(imag, LA.eigvals(A))
 
 @testset "TimeConfig — scheme and αₕ" begin
 
@@ -276,6 +330,167 @@ end
       tconfig = PH.TimeConfig(Δt = 0.5, tf = 1.0, scheme = :newmark)
       coarse = _time_test_samples(op, X, tconfig, 1.0, 0.0, -k)
       @test all(isfinite(last(sample)) for sample in coarse)
+    end
+  end
+end
+
+@testset "generalized-α amplification of ü + ω²u = 0 (verification)" begin
+  # Oracle: A(Ω) and its characteristic polynomial derived by hand from
+  # the scheme definition (helpers above), and asymptotic expansions of
+  # its roots derived from that polynomial.  The measured matrix comes
+  # from one step of SM._ode_solver(tconfig, …) on the 1-DOF operator.
+  # Floating-point budget: entries of A are O(1) rational functions of Ω
+  # evaluated in ≲ 20 operations, so ‖A_meas - A_hand‖∞ ≲ 20ε‖A‖∞; we
+  # allow 1e-13 relative (observed ≤ 2e-16).  Eigenvalue rounding is
+  # ≲ ε‖A‖/sep² for the near-triple root at large Ω (sep ≈ √3 c Ω^(-2/3),
+  # see below), ≤ 1e-12 at Ω = 1e3 (observed 8e-13); this is negligible
+  # against every truncation budget below.
+  ρ∞s = (0.0, 0.5, 0.8, 1.0)
+
+  @testset "parameter mapping ρ∞ → (αf, αm, γ, β)" begin
+    for ρ∞ in ρ∞s
+      hand = _ga_hand_parameters(ρ∞)
+      tconfig = PH.TimeConfig(Δt = 1.0, tf = 1.0, ρ∞ = ρ∞)
+      solver = SM._ode_solver(tconfig, LUSolver())
+      @test solver isa GeneralizedAlpha2
+      @test all((solver.αf, solver.αm, solver.γ, solver.β) .≈
+                (hand.αf, hand.αm, hand.γ, hand.β))
+      # αₕ uses the same family parameters as the integrator.
+      ph = PH.time_integration_parameters(tconfig)
+      @test all((ph.αf, ph.αm, ph.γ, ph.β) .≈
+                (hand.αf, hand.αm, hand.γ, hand.β))
+    end
+  end
+
+  @testset "one package step equals the hand-derived A(Ω)" begin
+    for ρ∞ in ρ∞s, Ω in (0.025, 0.05, 0.1, 1.0, 1e2, 1e3)
+      A_hand = _ga_hand_amplification(ρ∞, Ω)
+      A_meas = _ga_measured_amplification(ρ∞, Ω)
+      @test LA.opnorm(A_meas - A_hand, Inf) <=
+            1e-13 * LA.opnorm(A_hand, Inf)
+    end
+  end
+
+  @testset "public solve path is governed by the measured A (consistency)" begin
+    # Same package path as simulate (TransientFESolution); checks that
+    # the per-step matrix measured above drives the user-facing output.
+    Ω, n = 0.5, 20
+    x0 = [1.0, 0.3, -0.2]   # deliberately inconsistent a₀ ≠ -ω²u₀
+    for ρ∞ in ρ∞s
+      op, X = _time_test_linear_ode(Ω^2, 0.0, t -> 0.0)
+      tconfig = PH.TimeConfig(Δt = 1.0, tf = n, ρ∞ = ρ∞)
+      samples = _time_test_samples(op, X, tconfig, x0...)
+      A = _ga_measured_amplification(ρ∞, Ω)
+      predicted = [(A^k * x0)[1] for k in 1:n]
+      @test length(samples) == n
+      # ‖A‖ ≤ 2 here, so n-step rounding stays below n·2ⁿ·ε ≈ 1e-9 in
+      # the worst case; observed ~1e-15.  atol = 1e-12 (|u| = O(1)).
+      @test maximum(abs.(last.(samples) .- predicted)) < 1e-12
+    end
+  end
+
+  @testset "ρ(A) → ρ∞ as Ω → ∞" begin
+    # Ω²(λ+ρ∞)³ dominates, so all three roots tend to -ρ∞.  Setting
+    # λ = -ρ∞ + δ, x = Ω^(-2/3) gives δ³ = (1+ρ∞)⁵(1-ρ∞) x³ + O(x⁴):
+    # δ = c x e^(2πik/3) + O(x²), c = (1+ρ∞)^(5/3) (1-ρ∞)^(1/3).  The
+    # next term gives, for 0 < ρ∞ < 1,
+    #   ρ(A) = ρ∞ + (c/2) x + d₂ x² + O(x³),
+    #   d₂ = 3c²/(8ρ∞) - (1+ρ∞)⁴(4-3ρ∞)/(6c),
+    # and for ρ∞ = 0: ρ(A) = x + (2/3) x² + O(x³).  For ρ∞ = 1 the
+    # polynomial is (λ+1)(Ω²(λ+1)² + 4(λ-1)²): ρ(A) = 1 for all Ω.
+    # Budget: |O(x³)| ≤ 0.9 x³ for these ρ∞ (60-digit roots of the
+    # polynomial, Ω ∈ [1e2, 1e4]); we allow 2x³ (2e-4 at Ω = 1e2,
+    # 2e-6 at Ω = 1e3), well below the x² term (≈ 1e-3 at Ω = 1e2).
+    for ρ∞ in ρ∞s
+      radii = Float64[]
+      for Ω in (1e2, 1e3)
+        A = _ga_measured_amplification(ρ∞, Ω)
+        ρA = _ga_spectral_radius(A)
+        push!(radii, ρA)
+        x = Ω^(-2 / 3)
+        if ρ∞ == 1.0
+          # Near-triple root at -1, separation ≈ 4/Ω: rounding
+          # ≲ ε/sep² ≈ 3e-11 at Ω = 1e3.
+          @test abs(ρA - 1) <= 1e-10
+          continue
+        end
+        c = (1 + ρ∞)^(5 / 3) * (1 - ρ∞)^(1 / 3)
+        lead, d₂ = if ρ∞ == 0
+          1.0, 2 / 3
+        else
+          c / 2, 3c^2 / (8ρ∞) - (1 + ρ∞)^4 * (4 - 3ρ∞) / (6c)
+        end
+        @test abs(ρA - (ρ∞ + lead * x + d₂ * x^2)) <= 2x^3
+        # All three roots cluster at -ρ∞: |δ| = c x (1 + |y₁/y₀| x +
+        # O(x²)) with |y₁/y₀| = (1+ρ∞)⁴(4-3ρ∞)/(3c²) ≤ 2.31 here.
+        @test maximum(abs, LA.eigvals(A) .+ ρ∞) <= c * x * (1 + 3x)
+      end
+      if ρ∞ < 1
+        # Observed algebraic rate of ρ(A) - ρ∞ between Ω = 1e2 and 1e3:
+        # 2/3 + (d₂/lead)(x₁ - x₂)/ln 10 + O(x²); |shift| ≤ 0.015 here.
+        @test all(radii .> ρ∞)
+        if all(radii .> ρ∞)
+          rate = log10((radii[1] - ρ∞) / (radii[2] - ρ∞))
+          @test abs(rate - 2 / 3) <= 0.03
+        end
+      end
+    end
+  end
+
+  Ωs = (0.1, 0.05, 0.025)
+
+  @testset "ρ(A) = 1 - k₄Ω⁴ + O(Ω⁶) as Ω → 0" begin
+    # λ = exp(s) with s = iΩ + Σ cₖΩᵏ solved order by order from the
+    # characteristic polynomial (sympy):
+    #   log|λ| = -k₄ Ω⁴ (1 - m₆ Ω²) + O(Ω⁸),
+    #   k₄ = (1-ρ∞)³ / (2(1+ρ∞)³), m₆ = (4ρ∞² - 7ρ∞ + 4) / (1+ρ∞)²,
+    # so p = 4 (the spurious root tends to (2ρ∞-1)/(ρ∞-2), |·| ≤ 1/2
+    # for ρ∞ < 1, so the principal pair sets ρ(A)).  For ρ∞ = 1, k₄ = 0
+    # and ρ(A) = 1 exactly (spurious root λ = -1 for all Ω).
+    # Budget: |(1-ρ)/(k₄Ω⁴) - 1| ≤ m₆Ω² + O(Ω⁴); allow 2m₆Ω².  Rounding
+    # of 1 - ρ is ≲ 1e-15, i.e. ≤ 4e-6 relative at ρ∞ = 0.8, Ω = 0.025,
+    # below 2m₆Ω² = 3.7e-4.  Observed p for Ω and Ω/2:
+    # 4 - (3/4) m₆ Ω² / ln 2 + O(Ω⁴), |shift| ≤ 0.044; allow 0.1.
+    for ρ∞ in ρ∞s
+      gaps = [1 - _ga_spectral_radius(_ga_measured_amplification(ρ∞, Ω))
+              for Ω in Ωs]
+      if ρ∞ == 1.0
+        @test maximum(abs, gaps) <= 1e-13
+        continue
+      end
+      k₄ = (1 - ρ∞)^3 / (2 * (1 + ρ∞)^3)
+      m₆ = (4ρ∞^2 - 7ρ∞ + 4) / (1 + ρ∞)^2
+      for (Ω, gap) in zip(Ωs, gaps)
+        @test abs(gap / (k₄ * Ω^4) - 1) <= 2m₆ * Ω^2
+      end
+      p = log2.(gaps[1:end-1] ./ gaps[2:end])
+      @test all(abs.(p .- 4) .<= 0.1)
+    end
+  end
+
+  @testset "relative period error is second order" begin
+    # From the same expansion, arg λ = Ω - e₂Ω³ + a₅Ω⁵ + O(Ω⁷) with
+    #   e₂ = (11ρ∞² - 14ρ∞ + 11) / (24(1+ρ∞)²),
+    #   a₅ = (683ρ∞⁴ - 2428ρ∞³ + 3618ρ∞² - 2428ρ∞ + 683)/(640(1+ρ∞)⁴),
+    # so T̄/T - 1 = Ω/arg λ - 1 = e₂Ω² (1 + mₑΩ²) + O(Ω⁶),
+    # mₑ = (e₂² - a₅)/e₂ (e₂ = 1/12 at ρ∞ = 1: trapezoidal rule).
+    # Budget: allow 2|mₑ|Ω² relative (|mₑ| ≤ 1.87 here); rounding of
+    # arg λ is ≲ 1e-15, ≤ 1e-9 relative.  Observed order:
+    # 2 - (3/4) mₑ Ω² / ln 2 + O(Ω⁴), |shift| ≤ 0.021; allow 0.05.
+    for ρ∞ in ρ∞s
+      e₂ = (11ρ∞^2 - 14ρ∞ + 11) / (24 * (1 + ρ∞)^2)
+      a₅ = (683ρ∞^4 - 2428ρ∞^3 + 3618ρ∞^2 - 2428ρ∞ + 683) /
+           (640 * (1 + ρ∞)^4)
+      mₑ = (e₂^2 - a₅) / e₂
+      errors = Float64[]
+      for Ω in Ωs
+        λ = _ga_principal_root(_ga_measured_amplification(ρ∞, Ω))
+        period_error = Ω / angle(λ) - 1
+        push!(errors, period_error)
+        @test abs(period_error / (e₂ * Ω^2) - 1) <= 2abs(mₑ) * Ω^2
+      end
+      q = log2.(errors[1:end-1] ./ errors[2:end])
+      @test all(abs.(q .- 2) .<= 0.05)
     end
   end
 end
