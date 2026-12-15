@@ -13,7 +13,11 @@ end
 
 # Real undamped frequency √(K/M), or `nothing` when it is not a real number:
 # M = 0 (no inertia) or K/M < 0 (signs differ, so the root is imaginary).
-function _resonator_frequency(M::Real, K::Real)
+# M and K are validated here because this runs as the keyword default of
+# `ωn1`, before the inner constructor's own checks.
+function _resonator_frequency(M, K)
+    _validate_resonator_parameter(:M, M)
+    _validate_resonator_parameter(:K, K)
     iszero(M) && return nothing
     r = K / M
     r < 0 && return nothing
@@ -40,13 +44,14 @@ The resonator couples to the surrounding fluid via a delta-function
 - `fe::FESpaceConfig` — FE space parameters
 - `ωn1::Union{Float64,Nothing}` — Undamped natural frequency [rad/s],
   derived as `√(K/M)`; `nothing` when `M = 0` or `K/M < 0`, where no real
-  frequency exists. May be supplied explicitly as a finite real value,
-  except when `M = 0`.
+  frequency exists. May be supplied explicitly as a finite, nonnegative
+  real value, except when `M = 0` or `K/M < 0` (then it must be `nothing`).
 
-`M`, `K`, and `C` may be signed or zero, but must be finite. Negative `C`
-models active, energy-injecting damping, and the usual real frequency and
-damping-ratio interpretation assumes `M > 0` and `K ≥ 0`. `ρw` must be
-finite and positive. Invalid values raise `ArgumentError`.
+`M`, `K`, and `C` may be signed or zero, but must be finite real numbers.
+Negative `C` models active, energy-injecting damping, and the usual real
+frequency and damping-ratio interpretation assumes `M > 0` and `K ≥ 0`.
+`ρw` must be finite and positive. Invalid values raise an `ArgumentError`
+that names the parameter and the offending value.
 
 See also: [`resonator_array`](@ref)
 """
@@ -69,9 +74,14 @@ See also: [`resonator_array`](@ref)
         if !isnothing(ωn1)
             iszero(M) && throw(ArgumentError(
                 "resonator ωn1 must be nothing when M is zero (got $ωn1)"))
+            K / M < 0 && throw(ArgumentError(
+                "resonator ωn1 must be nothing when K/M < 0 " *
+                "(got $ωn1 for K/M = $(K / M))"))
             ωn1 isa Real && isfinite(ωn1) || throw(ArgumentError(
                 "resonator ωn1 must be a finite real value or nothing " *
                 "(got $ωn1 for K/M = $(K / M))"))
+            ωn1 >= 0 || throw(ArgumentError(
+                "resonator ωn1 must be nonnegative (got $ωn1)"))
         end
         new(M, K, C, ρw, ωn1, symbol, host_domain_symbol,
             delta_domain_symbol, fe)
@@ -88,8 +98,10 @@ entity, so a resonator array can be passed to the assembler like any other
 `PhysicsParameters` subtype (in place of a bare `Vector{ResonatorSingle}`).
 
 Each resonator contributes an independent constant-space DOF `q_i` (indexed
-by position in `resonators`). Supports `length`, `isempty`, indexing, and
-iteration, delegating to the wrapped `resonators` vector.
+by position in `resonators`). The entries are `ResonatorSingle` objects, so
+each already satisfies the `ResonatorSingle` parameter contract; an empty
+array is allowed and contributes no forms. Supports `length`, `isempty`,
+indexing, and iteration, delegating to the wrapped `resonators` vector.
 
 # Fields
 - `resonators::Vector{ResonatorSingle}` — the individual resonators, in DOF order
@@ -139,16 +151,30 @@ function print_parameters(ra::ResonatorArray)
     print_parameters.(ra.resonators)
 end
 
+function _check_resonator_lengths(N, args...)
+    for (name, values) in args
+        length(values) == N || throw(ArgumentError(
+            "$name must have length N = $N (got length $(length(values)))"))
+    end
+end
+
 """
     resonator_array(N, M, K, C; ρw=1025.0, fe=FESpaceConfig(), forced=false) -> ResonatorArray
 
 Create `N` identical resonator DOFs.
 
 Point locations are geometry data and are supplied separately through
-`ResonatorDomain`, which populates the `:δ_p` entries in `IntegrationDomains`. We
-assume that all the resonators are attached to the same host domain (e.g., the fluid-structure interface `Γη`), 
-so the `host_domain_symbol` is shared across all resonators. If multiple host domains are needed, the user should
-create multiple `ResonatorArray` objects, one for each host domain.
+`ResonatorDomain`, which populates the `:δ_p` entries in
+`IntegrationDomains`. We assume that all the resonators are attached to the
+same host domain (e.g., the fluid-structure interface `Γη`), so the
+`host_domain_symbol` is shared across all resonators. If multiple host
+domains are needed, the user should create multiple `ResonatorArray`
+objects, one for each host domain.
+
+The parameter contract is that of [`ResonatorSingle`](@ref): `M`, `K`, `C`
+may be signed or zero but must be finite, `ρw` must be finite and positive.
+Invalid values, a nonpositive `N`, and symbol vectors whose length is not
+`N` raise an `ArgumentError` naming the argument.
 
 # Arguments
 - `N::Int`  — Number of resonators (must be positive)
@@ -156,8 +182,10 @@ create multiple `ResonatorArray` objects, one for each host domain.
 - `K::Real` — Spring stiffness [N/m]
 - `C::Real` — Viscous damping [N·s/m]
 - `host_domain_symbol::Symbol` — Triangulation key for the host domain; default `:Γη`
-- `delta_domain_symbols::Vector{Symbol}` — Symbols for the DiracDelta point interactions; default `[:δ_p]`
-- `variable_symbols::Vector{Symbol}` — Symbols for the resonator DOF unknowns; default `[:q\$i for i in 1:N]`
+- `delta_domain_symbols::Vector{Symbol}` — Symbols for the DiracDelta
+  point interactions; default `[:δ_p\$i for i in 1:N]`
+- `variable_symbols::Vector{Symbol}` — Symbols for the resonator DOF
+  unknowns; default `[:q\$i for i in 1:N]`
 - `ρw::Real` — Fluid density [kg/m³]; default 1025.0
 - `fe::FESpaceConfig` — FE space parameters; default `FESpaceConfig()`
 - `forced::Bool` — assemble external point forces on the resonator DOFs
@@ -171,10 +199,8 @@ function resonator_array(N::Int, M::Real, K::Real, C::Real;
     fe::FESpaceConfig=FESpaceConfig(),
     forced::Bool=false)
     N > 0 || throw(ArgumentError("N must be positive (got $N)"))
-    length(delta_domain_symbols) == N || throw(ArgumentError(
-    "delta_domain_symbols must be of length N (got $(length(delta_domain_symbols)))"))
-    length(variable_symbols) == N || throw(ArgumentError(
-    "variable_symbols must be of length N (got $(length(variable_symbols)))"))
+    _check_resonator_lengths(N, (:delta_domain_symbols, delta_domain_symbols),
+                             (:variable_symbols, variable_symbols))
     ResonatorArray([ResonatorSingle(
             M=M, 
             K=K, 
@@ -194,14 +220,19 @@ end
 
 Create `N` resonators with individually specified parameters.
 
+Each entry follows the [`ResonatorSingle`](@ref) contract; an invalid entry
+raises an `ArgumentError` that names it, e.g. `K[2]`, and its value.
+
 # Arguments
 - `N::Int`            — Number of resonators (must be positive)
 - `M::Vector{<:Real}` — Masses [kg], length `N`
 - `K::Vector{<:Real}` — Spring stiffnesses [N/m], length `N`
 - `C::Vector{<:Real}` — Viscous damping coefficients [N·s/m], length `N`
 - `host_domain_symbol::Symbol` — Triangulation key for the host domain; default `:Γη`
-- `delta_domain_symbols::Vector{Symbol}` — Symbols for the DiracDelta point interactions; default `[:δ_p]`
-- `variable_symbols::Vector{Symbol}` — Symbols for the resonator DOF unknowns; default `[:q\$i for i in 1:N]`
+- `delta_domain_symbols::Vector{Symbol}` — Symbols for the DiracDelta
+  point interactions; default `[:δ_p\$i for i in 1:N]`
+- `variable_symbols::Vector{Symbol}` — Symbols for the resonator DOF
+  unknowns; default `[:q\$i for i in 1:N]`
 - `ρw::Real`          — Fluid density [kg/m³]; default 1025.0
 - `fe::FESpaceConfig` — FE space parameters; default `FESpaceConfig()`
 - `forced::Bool` — assemble external point forces on the resonator DOFs
@@ -216,10 +247,13 @@ function resonator_array(N::Int, M::Vector{<:Real}, K::Vector{<:Real},
     fe::FESpaceConfig=FESpaceConfig(),
     forced::Bool=false)
     N > 0 || throw(ArgumentError("N must be positive (got $N)"))
-    (length(M) == N && length(K) == N && length(C) == N &&
-     length(delta_domain_symbols) == N && length(variable_symbols) == N) ||
-    throw(ArgumentError("M, K, C, delta_domain_symbols, and " *
-                        "variable_symbols must be of length N"))
+    _check_resonator_lengths(N, (:M, M), (:K, K), (:C, C),
+                             (:delta_domain_symbols, delta_domain_symbols),
+                             (:variable_symbols, variable_symbols))
+    for (name, values) in ((:M, M), (:K, K), (:C, C)), (i, v) in
+        enumerate(values)
+        _validate_resonator_parameter(Symbol(name, "[", i, "]"), v)
+    end
     ResonatorArray([ResonatorSingle(
     M=m, 
     K=k, 

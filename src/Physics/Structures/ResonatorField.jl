@@ -43,11 +43,15 @@ ready (no extra forcing form).
 
 `M`, `K`, `C`, and `n` may be signed or zero. Numeric values must be
 finite real numbers and `ρw` must be finite and positive; invalid values
-raise `ArgumentError` at construction. Function-valued parameters are not
-validated: they must return finite real values wherever they are evaluated,
-and a nonfinite value propagates into the assembled operator rather than
-raising an error. Negative `C` can inject energy. The usual real frequency
-and damping-ratio interpretation assumes `M > 0` and `K ≥ 0`.
+raise, at construction, an `ArgumentError` naming the parameter and the
+offending value. Function-valued parameters are not validated, neither at
+construction nor during assembly: they must return finite real values
+wherever they are evaluated (the quadrature points of the field's
+triangulation), and a nonfinite value propagates into the assembled
+operator rather than raising an error. Negative `C` (or `n C`) can inject
+energy: the dashpot matrix is then negative semidefinite, and indefinite
+when `n C` changes sign on the structure. The usual real frequency and
+damping-ratio interpretation assumes `M > 0` and `K ≥ 0`.
 
 # Fields
 - `M` — mass [kg] of one resonator; a number or function `x -> value`.

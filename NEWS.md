@@ -62,8 +62,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `variable_symbols`, and `effective_mass_density` raises `DomainError` at a
   singular frequency. Function-valued `ResonatorField` parameters are not
   validated pointwise.
+- Resonator contract errors. An explicit `ResonatorSingle.ωn1` must also be
+  nonnegative and must be `nothing` when `K/M < 0` (it was accepted with any
+  sign). The vector `resonator_array` names the offending entry (e.g.
+  `K[2]`) and both helpers name the argument whose length differs from `N`.
 
 ### Fixed
+- `ResonatorSingle(M = …, K = …)` with a non-real `M` or `K` (e.g. a string,
+  `nothing` or a complex number) raised a `MethodError` from the `ωn1`
+  default before validation ran; it now raises the contract's
+  `ArgumentError` naming the parameter and its value.
 - `CartesianDomain` (and `TankDomain`) rejects nonfinite or non-increasing
   bounds, nonpositive lengths and nonpositive cell counts with an
   `ArgumentError`, instead of building an invalid mesh. `ramp_profile`

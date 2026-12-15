@@ -206,4 +206,208 @@ end
   physical = Diagonal([fill(4.0, length(N)); 1.0]) * coupled(P.stiffness)
   @test physical ≈ physical' rtol=1e-12
   @test minimum(eigvals(Symmetric(physical))) ≥ -1e-12
+  # Signed dashpot (policy allows C < 0): the row-rescaled damping matrix is
+  # C b bᵀ with b = [N; −1], so its spectrum is {C(1 + |N|²), 0, …, 0},
+  # negative semidefinite for C < 0. Budget as for the field: atol =
+  # 1e-12 ‖Cphys‖₂ per eigenvalue (round-off of a rank-one 3×3 product).
+  ra_neg = P.resonator_array(1, 3.0, 5.0, -7.0;
+                             ρw=4.0, delta_domain_symbols=[:δ1], fe=fe)
+  Cneg = Diagonal([fill(4.0, length(N)); 1.0]) * Matrix(assemble_matrix(
+    (u, v) -> P.damping(ra_neg, dom, fieldmap(u), fieldmap(v)) +
+              P.damping(ra_neg, mem, dom, fieldmap(u), fieldmap(v)), U, Y))
+  @test Cneg ≈ Cneg' rtol=1e-12
+  λ = eigvals(Symmetric(Cneg))
+  expected = sort([-7.0 * (1 + sum(abs2, N)); zeros(length(N))])
+  @test all(isapprox.(λ, expected; atol=1e-12 * opnorm(Cneg)))
+end
+
+# ---------------------------------------------------------------------------
+# ResonatorField blocks (session s3-02). Shared notation: a field with number
+# density n, per-resonator M, K, C and fluid density ρw on a host whose
+# displacement η shares the field's triangulation. Hand-derived references:
+#   q-q mass      ∫ nM/ρw Nᵢ Nⱼ
+#   spring/dashpot (np/ρw)[H −H; −H H],  H = ∫ w Nᵢ Nⱼ,  w = n p / ρw,
+# in (η, q) block order. Reference node coordinates come from interpolating
+# the coordinate functions (DOF ordering only, never assembled values).
+# ---------------------------------------------------------------------------
+
+# Global DOF range of each field: consecutive blocks in field-index order.
+function _rf_ranges(Y, fmap, syms)
+  ordered = sort(collect(syms); by=s -> fmap[s])
+  sizes = [num_free_dofs(Y.spaces[fmap[s]]) for s in ordered]
+  starts = cumsum([0; sizes])
+  Dict(s => (starts[i] + 1):starts[i + 1] for (i, s) in enumerate(ordered))
+end
+
+# Place reference blocks, keyed by (row field, column field), in that order.
+function _rf_global(blocks, ranges)
+  ndofs = maximum(last, values(ranges))
+  A = zeros(ndofs, ndofs)
+  for ((r, c), B) in blocks
+    A[ranges[r], ranges[c]] .= B
+  end
+  A
+end
+
+# Evidence level: verification. Oracle: the Q1 bilinear mass matrix on an
+# a×b rectangle, H_ij = (a/6)(1 + [xᵢ = xⱼ]) · (b/6)(1 + [yᵢ = yⱼ]), the
+# tensor product of the two 1D P1 mass matrices. The element is the top
+# face of a 3D tank, so the measure is the 2D surface measure embedded in
+# 3D and n is a number per unit area [m⁻²]. Products Nᵢ Nⱼ are biquadratic;
+# the package's default degree 4 uses 3×3 Gauss points (exact to degree 5
+# per direction), so only round-off remains: rtol = 1e-12.
+@testset "3D surface resonator field: one Q1 element" begin
+  a, b, Hd = 2.0, 3.0, 1.0
+  tank = G.TankDomain(L=a, W=b, H=Hd, nx=1, ny=1, nz=1,
+    structure_domains=[G.StructureDomain(L=a, W=b, x₀=[0.0, 0.0, Hd])])
+  tr = G.build_triangulations(tank, G.build_model(tank))
+  dom = G.get_integration_domains(tr)
+  @test num_cells(tr[:Γη]) == 1
+  fe = PH.FESpaceConfig(order=1, vector_type=Vector{Float64})
+  plate = P.KirchhoffLovePlate(E=1.0, ν=0.0, hb=0.1, ρ=1.0, ρb=1.0, fe=fe)
+  n, Mr, Kr, Cr, ρw = 0.5, 3.0, 5.0, 7.0, 4.0     # n [m⁻²]
+  rf = P.ResonatorField(M=Mr, K=Kr, C=Cr, n=n, ρw=ρw, fe=fe)
+  X, Y, fmap = SM.build_fe_spaces(P.PhysicsParameters[plate, rf], tr,
+                                  PH.TimeDomainConfig())
+  U = X(0.0)
+  fm(u) = FO.FieldMap(u, fmap)
+  ranges = _rf_ranges(Y, fmap, (:η, :q))
+  coords(s) = [get_free_dof_values(interpolate(p -> p[k], Y.spaces[fmap[s]]))
+               for k in 1:3]
+  xη, xq = coords(:η), coords(:q)
+  @test length(xη[1]) == 4 && length(xq[1]) == 4
+  @test all(z -> isapprox(z, Hd; atol=1e-12), [xη[3]; xq[3]])
+  same(u, v) = isapprox(u, v; atol=1e-12)
+  Hq1(r, c) = [(a / 6) * (1 + same(r[1][i], c[1][j])) *
+               (b / 6) * (1 + same(r[2][i], c[2][j]))
+               for i in 1:4, j in 1:4]
+  Hηη, Hηq, Hqη, Hqq = Hq1(xη, xη), Hq1(xη, xq), Hq1(xq, xη), Hq1(xq, xq)
+  @test sum(Hqq) ≈ a * b rtol=1e-14             # oracle self-check: area
+  pair(w) = _rf_global(Dict((:η, :η) => w * Hηη, (:η, :q) => -w * Hηq,
+                            (:q, :η) => -w * Hqη, (:q, :q) => w * Hqq),
+                       ranges)
+  asm(f) = Matrix(assemble_matrix((u, v) -> f(fm(u), fm(v)), U, Y))
+  Mh = asm((u, v) -> P.mass(rf, dom, u, v))
+  Kh = asm((u, v) -> P.stiffness(rf, dom, u, v) +
+                     P.stiffness(rf, plate, dom, u, v))
+  Ch = asm((u, v) -> P.damping(rf, dom, u, v) +
+                     P.damping(rf, plate, dom, u, v))
+  Mref = _rf_global(Dict((:q, :q) => (n * Mr / ρw) * Hqq), ranges)
+  @test Mh ≈ Mref rtol=1e-12
+  @test Kh ≈ pair(n * Kr / ρw) rtol=1e-12
+  @test Ch ≈ pair(n * Cr / ρw) rtol=1e-12
+  # total added mass n·M·(area)/ρw: the number of resonators times M/ρw
+  @test sum(Mh) ≈ n * a * b * Mr / ρw rtol=1e-12
+end
+
+# Evidence level: verification. Oracle: an independent 4-point
+# Gauss–Legendre rule (hard-coded nodes/weights, exact to degree 7) applied
+# to the closed-form integrand w(x) Nᵢ(x) Nⱼ(x) on one P1 segment [0, L] of
+# a 2D tank's structure, with n(x) = 1 + x/2 [m⁻¹], K(x) = 2 + x² [N/m],
+# M = 3 kg. Degrees: n M Nᵢ Nⱼ is 3, n K Nᵢ Nⱼ is 5. The package's default
+# measure degree 4 gives ceil((4+1)/2) = 3 Gauss points (pinned below),
+# exact to degree 5, so both integrands are integrated exactly and only
+# round-off differs (rtol = 1e-12). The coefficient CellField is evaluated
+# at the quadrature points, not interpolated, so no interpolation error.
+@testset "1D resonator field with variable n(x) and K(x)" begin
+  L, Hd, ρw, Mr = 2.0, 1.0, 4.0, 3.0
+  nfun(x) = 1 + x[1] / 2
+  Kfun(x) = 2 + x[1]^2
+  tank = G.TankDomain(L=L, H=Hd, nx=1, ny=1,
+    structure_domains=[G.StructureDomain(L=L, x₀=[0.0, Hd])])
+  tr = G.build_triangulations(tank, G.build_model(tank))
+  dom = G.get_integration_domains(tr)
+  @test num_cells(tr[:Γη]) == 1
+  quad = first(Gridap.CellData.get_data(dom[:dΓη].quad))
+  @test length(Gridap.ReferenceFEs.get_coordinates(quad)) == 3
+  fe = PH.FESpaceConfig(order=1, vector_type=Vector{Float64})
+  mem = P.Membrane(L=L, mᵨ=1.0, Tᵨ=1.0, fe=fe)
+  rf = P.ResonatorField(M=Mr, K=Kfun, C=0.0, n=nfun, ρw=ρw, fe=fe)
+  X, Y, fmap = SM.build_fe_spaces(P.PhysicsParameters[mem, rf], tr,
+                                  PH.TimeDomainConfig())
+  U = X(0.0)
+  fm(u) = FO.FieldMap(u, fmap)
+  ranges = _rf_ranges(Y, fmap, (:η_m, :q))
+  xη = get_free_dof_values(interpolate(p -> p[1], Y.spaces[fmap[:η_m]]))
+  xq = get_free_dof_values(interpolate(p -> p[1], Y.spaces[fmap[:q]]))
+  @test sort(xη) ≈ [0.0, L] && sort(xq) ≈ [0.0, L]
+  # Independent Gauss–Legendre on [-1, 1], mapped to [0, L].
+  s = (0.3399810435848563, 0.8611363115940526)
+  ws = (0.6521451548625461, 0.3478548451374538)
+  gl_s = [-s[2], -s[1], s[1], s[2]]
+  gl_w = [ws[2], ws[1], ws[1], ws[2]]
+  for k in 0:7                                  # oracle self-check
+    @test sum(gl_w .* gl_s .^ k) ≈ (iseven(k) ? 2 / (k + 1) : 0.0) atol=1e-14
+  end
+  N(node, x) = isapprox(node, 0.0; atol=1e-12) ? 1 - x / L : x / L
+  function weighted(w, rows, cols)
+    [sum(gl_w[g] * (L / 2) * w(L * (gl_s[g] + 1) / 2) *
+         N(rows[i], L * (gl_s[g] + 1) / 2) * N(cols[j], L * (gl_s[g] + 1) / 2)
+         for g in 1:4) for i in 1:2, j in 1:2]
+  end
+  wM(x) = nfun((x,)) * Mr / ρw
+  wK(x) = nfun((x,)) * Kfun((x,)) / ρw
+  asm(f) = Matrix(assemble_matrix((u, v) -> f(fm(u), fm(v)), U, Y))
+  Mh = asm((u, v) -> P.mass(rf, dom, u, v))
+  Kh = asm((u, v) -> P.stiffness(rf, dom, u, v) +
+                     P.stiffness(rf, mem, dom, u, v))
+  Mref = _rf_global(Dict((:q, :q) => weighted(wM, xq, xq)), ranges)
+  Kref = _rf_global(Dict((:η_m, :η_m) => weighted(wK, xη, xη),
+                         (:η_m, :q) => -weighted(wK, xη, xq),
+                         (:q, :η_m) => -weighted(wK, xq, xη),
+                         (:q, :q) => weighted(wK, xq, xq)), ranges)
+  @test Mh ≈ Mref rtol=1e-12
+  @test Kh ≈ Kref rtol=1e-12
+  # Closed-form cross-check of one entry: ∫₀ᴸ n K N₂² dx / ρw with N₂ = x/L,
+  # i.e. ∫₀² (2x² + x³ + x⁴ + x⁵/2)/4 dx / 4
+  #      = (16/3 + 4 + 32/5 + 16/3)/16 = 79/60.
+  iL = findfirst(x -> isapprox(x, L; atol=1e-12), xq)
+  @test Kh[ranges[:q][iL], ranges[:q][iL]] ≈ 79 / 60 rtol=1e-12
+  @test !P.has_damping_form(rf)                 # C = 0: no dashpot form
+end
+
+# Evidence level: verification (derived spectrum). The policy allows
+# signed C, so the dashpot matrix is not asserted PSD in general. For a
+# field on one P1 element [0, L] with constant n the assembled matrix is
+#   Cmat = (n/ρw) [1 −1; −1 1] ⊗ H_c,   H_c = ∫ C(x) N Nᵀ dx,
+# whose eigenvalues are 0 (multiplicity 2, the rigid modes q = η) and
+# 2(n/ρw) λ(H_c). Constant C: H_c = C L/6 [2 1; 1 2], λ = {C L/2, C L/6},
+# so spec = {0, 0, nCL/(3ρw), nCL/ρw}: PSD for C > 0, NSD for C < 0.
+# C(x) = c₁(x − L/2): H_c = c₁L² diag(−1/12, 1/12), so
+# spec = {0, 0, ±n c₁ L²/(6ρw)}: indefinite (active and passive regions).
+# Budget: entries are exact up to round-off (degree ≤ 3 integrands, 3-point
+# Gauss); the symmetric eigensolver is backward stable with error
+# O(n_dofs · eps · ‖Cmat‖₂) ≈ 1e-15‖Cmat‖. We use atol = 1e-12 ‖Cmat‖₂
+# for every eigenvalue (zero ones included) and no rtol.
+@testset "Resonator field damping sign: derived spectra" begin
+  L = 2.0
+  model = CartesianDiscreteModel((0.0, L), (1,))
+  Ω = Triangulation(model)
+  dom = G.IntegrationDomains(dΓη=Measure(Ω, 4))
+  V = TestFESpace(model, ReferenceFE(lagrangian, Float64, 1); conformity=:H1)
+  U = TrialFESpace(V)
+  XX, YY = MultiFieldFESpace([U, U]), MultiFieldFESpace([V, V])
+  fmap = Dict(:η_m => 1, :q => 2)
+  fm(u) = FO.FieldMap(u, fmap)
+  mem = P.Membrane(L=L, mᵨ=1.0, Tᵨ=1.0)
+  n, ρw, c₁ = 2.0, 4.0, 3.0
+  function spectrum(rf)
+    Cm = Matrix(assemble_matrix(
+      (u, v) -> P.damping(rf, dom, fm(u), fm(v)) +
+                P.damping(rf, mem, dom, fm(u), fm(v)), XX, YY))
+    @test Cm ≈ Cm' rtol=1e-14
+    eigvals(Symmetric(Cm)), opnorm(Cm)
+  end
+  for C in (7.0, -7.0)
+    λ, nrm = spectrum(P.ResonatorField(M=1.0, K=1.0, C=C, n=n, ρw=ρw))
+    expected = sort([0.0, 0.0, n * C * L / (3ρw), n * C * L / ρw])
+    @test all(isapprox.(λ, expected; atol=1e-12 * nrm))
+    C > 0 ? (@test minimum(λ) ≥ -1e-12 * nrm) :
+            (@test maximum(λ) ≤ 1e-12 * nrm)
+  end
+  λ, nrm = spectrum(P.ResonatorField(M=1.0, K=1.0, C=x -> c₁ * (x[1] - L / 2),
+                                     n=n, ρw=ρw))
+  e = n * c₁ * L^2 / (6ρw)
+  @test all(isapprox.(λ, [-e, 0.0, 0.0, e]; atol=1e-12 * nrm))
+  @test minimum(λ) < -0.5e && maximum(λ) > 0.5e  # indefinite
 end
