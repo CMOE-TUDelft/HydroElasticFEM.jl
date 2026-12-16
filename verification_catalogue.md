@@ -219,8 +219,8 @@ asymptotic regime is reached: the last rates are within 0.002 (P1) and
   - `ω_h > ω` and monotone decrease are asserted without slack: the
     smallest error, 7.7e-8, is ≥ 1e4 × the roundoff floor.
 
-**Sensitivity (mutation check, not committed).** The bounded test fails
-for:
+**Sensitivity.** The bounded test fails when the operator is perturbed
+as follows:
 - `g` halved in the membrane hydrostatic term (errors ≈ −13%, rates ≈ 0);
 - `Tᵨ` scaled by 1.01 in `stiffness_operator` (P1 rates 1.74/1.23, P2
   rates 1.31/0.16).

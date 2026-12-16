@@ -64,8 +64,8 @@ end
 #   uₙ₊₁ = uₙ + Δt vₙ + Δt²((1/2-β) aₙ + β aₙ₊₁),
 #   vₙ₊₁ = vₙ + Δt((1-γ) aₙ + γ aₙ₊₁),
 # with the parameters below.  In the scaled state x = (u, Δt v, Δt² a)
-# one step is xₙ₊₁ = A(Ω) xₙ, Ω = ωΔt, and (derivation in the S3-04
-# handover; checked with sympy)
+# one step is xₙ₊₁ = A(Ω) xₙ, Ω = ωΔt, and (eliminating uₙ₊₁ from the
+# balance; the identity was checked symbolically)
 #   det(λI - A) ∝ Ω²(λ+ρ∞)³ + (1+ρ∞)²(λ-1)²((2-ρ∞)λ + 2ρ∞ - 1).
 function _ga_hand_parameters(ρ∞)
   αf = ρ∞ / (1 + ρ∞)
@@ -495,7 +495,7 @@ end
   end
 end
 
-# Contract (TimeConfig docstring, PI decision (a) in s3-00b): `Δt` is
+# Contract (TimeConfig docstring): `Δt` is
 # finite and positive; `ρ∞` is a real number in [0, 1]. Values outside
 # these ranges are rejected at construction, so the integrator (Gridap
 # would clamp ρ∞ to [0, 1] with a warning and pass NaN through) and

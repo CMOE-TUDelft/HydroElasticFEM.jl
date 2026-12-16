@@ -64,15 +64,15 @@ end
     2, [1.0, 1.0], [1.0, 1.0], [0.0, 0.0]; variable_symbols=[:q1])
 end
 
-# Audit of every constructor path against the PI policy (s3-02): the
-# error is an ArgumentError naming the parameter and the offending value,
+# Every constructor path enforces the parameter contract: the error is
+# an ArgumentError naming the parameter and the offending value,
 # whichever path (keyword default for ωn1, explicit ωn1, array helpers)
 # reaches it first. Evidence level: unit (contract).
 @testset "Resonator contract: informative errors on every path" begin
   msg(name, value) =
     "resonator $name must be a finite real value (got $value)"
-  # Non-real M or K previously failed inside the ωn1 default with a
-  # MethodError from _resonator_frequency, before any validation ran.
+  # Non-real M or K must be rejected even though the ωn1 keyword default
+  # (_resonator_frequency) runs before the inner constructor.
   for (name, value) in ((:M, "a"), (:K, "a"), (:M, 1.0 + 0im),
                         (:K, nothing), (:M, missing))
     params = merge((M=1.0, K=2.0), NamedTuple{(name,)}((value,)))

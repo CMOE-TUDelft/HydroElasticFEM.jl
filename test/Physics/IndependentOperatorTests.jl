@@ -222,7 +222,7 @@ end
 end
 
 # ---------------------------------------------------------------------------
-# ResonatorField blocks (session s3-02). Shared notation: a field with number
+# ResonatorField blocks. Shared notation: a field with number
 # density n, per-resonator M, K, C and fluid density ρw on a host whose
 # displacement η shares the field's triangulation. Hand-derived references:
 #   q-q mass      ∫ nM/ρw Nᵢ Nⱼ
