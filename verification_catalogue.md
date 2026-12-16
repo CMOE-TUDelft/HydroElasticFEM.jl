@@ -229,6 +229,160 @@ as follows:
 (`j = 1`), `τ = 0` and the 1D membrane in 2D are covered. 3D, the time
 domain, resonators, damping zones and non-periodic ends are not exercised.
 
+## Sloshing in a closed rectangular tank
+
+**Status:** implemented. Full sweep:
+[`verification/sloshing_convergence.jl`](verification/sloshing_convergence.jl);
+bounded test: `test/Verification/SloshingProductionTests.jl` (105
+assertions, about 21 s in the testset and 26 s wall at `-O1`, one thread,
+mostly first-call compilation). The operator under test is the production
+`PotentialFlow + FreeSurface` frequency-domain operator assembled by
+`Simulation.build_problem` on a closed `TankDomain`, in 2D and 3D.
+`test/Physics/Sloshing3DTests.jl` assembles its own Laplace and surface-mass
+matrices with Gridap. It checks the discretization, not the package
+operator.
+
+**Model.** Tank `0 < x < L`, `0 < y < W` (3D), `0 < z < h`, with no
+`StructureDomain`, so `Γκ` is the whole top boundary. The walls and the
+bottom carry the natural condition `∂ₙϕ = 0` (no `PotentialFlow`
+boundary conditions), and there is no damping zone, forcing or radiation.
+The package weak form, from `Physics/Fluid/PotentialFlow.jl`,
+`Physics/Fluid/FreeSurface.jl` and `CouplingTerms.jl` (frequency
+domain), is
+
+```text
+∫Ω ∇w·∇ϕ                                    (PotentialFlow stiffness)
+∫Γκ βₕ g u κ                                 (FreeSurface stiffness)
+∫Γκ (1 − βₕ)/g w ϕₜₜ                         (PotentialFlow–FreeSurface mass)
+∫Γκ βₕ (u ϕₜ − w κₜ)                         (PotentialFlow–FreeSurface damping)
+```
+
+with `∂ₜ → −iω` (`weakform = −ω² mass − iω damping + stiffness`). This is
+the stabilized form `∫ βₕ (u + αₕ w)(g κ − iω ϕ) + iω w κ` with
+`αₕ = −iω/g · (1 − βₕ)/βₕ` from `build_frequency_context`, expanded. Testing
+with `u` gives `κ = iω ϕ/g` on `Γκ`, that is `g κ = −ϕₜ`. Testing with `w`
+then leaves `∂zϕ = ω² ϕ/g`, which is `ϕₜₜ + g ∂zϕ = 0` at `z = h`, for every
+`βₕ`.
+
+**Independent solution.** Separation of variables, with no package
+routines: `ϕ = cos(mπx/L) cos(nπy/W) cosh(kz)` satisfies `Δϕ = 0` and all
+wall and bottom conditions, with `k = π √((m/L)² + (n/W)²)` (`n = 0` in
+2D). The surface condition gives
+
+```text
+ω² = g k tanh(k h).
+```
+
+**Method, generalized eigenproblem.** As for the dispersion relation,
+`build_problem` is called at `ω = 1, 2` to recover the real coefficients of
+`A(ω) = K − iωC − ω²M`. A third call at `ω = 3` checks that `A` is exactly
+quadratic (defect ≤ 2.2e-16). The package exposes no separate mass, damping
+and stiffness matrices for the coupled problem. The composed operator
+returned by `get_fe_operator` is the smallest access point that does not
+restate the weak form. The test asserts:
+- the empty blocks `M_κ·`, `Cϕϕ`, `Cκκ`, `Kϕκ` are exactly zero;
+- `Cκϕ = −Cϕκᵀ`.
+
+Eliminating `κ` (its block `βₕ g Mκκ` is invertible) and then the
+potential off the surface (exact Schur complement, sparse LU) gives the
+symmetric pencil
+
+```text
+S ϕ_Γ = ω² Meff ϕ_Γ,   Meff = g⁻¹[(1 − βₕ) M_Γ + βₕ Bᵀ Mκ⁻¹ B],
+```
+
+which is solved densely. The surface DOFs are the non-zero rows of the
+coupling block, and their count must equal the number of `κ` DOFs. The
+first eigenvalue is the constant potential (`|λ₀/λ₁| ≤ 5e-13`). Eigenpair
+`i + 1` is matched to analytic mode `i` by its `Meff`-weighted projection
+onto the nodal interpolant of `cos(mπx/L) cos(nπy/W)` (fraction ≥ 0.99987
+on every level; the minimum is on the coarsest P2 mesh). Only Gridap
+interpolation and LinearAlgebra are used outside the operator under test.
+
+**βₕ.** `κ` and the trace of `ϕ` share the same Lagrange space on `Γκ`, so
+`Bᵀ Mκ⁻¹ B = M_Γ`, `Meff = g⁻¹ M_Γ`, and the discrete eigenvalues do not
+depend on `βₕ`. Observed for `βₕ ∈ {0.1, 0.5, 0.9, 1}`: `Meff` agrees to
+≤ 2.5e-14 and `ω` to ≤ 7.8e-15 relative. This is consistency evidence
+(the operator against itself), not an oracle. It would not hold if `κ` had
+a different order or space than the trace of `ϕ`, or on a time-domain
+operator with `αₕ` from `TimeConfig`, which is not covered here.
+
+**Expected rate and assumptions.** `|ω_h − ω|/ω = O(h^{2p})` for Lagrange
+order `p`. This assumes a conforming Galerkin discretization of the
+self-adjoint Steklov eigenproblem
+`λ = ∫Ω |∇ϕ|² / (g⁻¹ ∫Γ ϕ²)` with analytic eigenfunctions, uniform
+nested meshes and exact quadrature (degree `2p`). Min–max then gives
+`ω_h ≥ ω` and monotone decrease, mode by mode. The test asserts both.
+
+**Results** (`L = 1 m`, `h = 0.5 m`, `W = 0.75 m`, `g = 9.81`; square or
+cubic cells: `ny = nx/2` in 2D, `ny = 3nx/4`, `nz = nx/2` in 3D). Relative
+error `(ω_h − ω)/ω`, with the rate `log₂(e_h/e_{h/2})` in brackets.
+
+2D, `ω = 5.3166, 7.8363, 9.6147, 11.1029 rad/s` for `m = 1…4`:
+
+| P | nx | mode 1 | mode 2 | mode 3 | mode 4 |
+|---|---:|---:|---:|---:|---:|
+| 1 | 8 | 8.221e-3 | 2.684e-2 | 6.062e-2 | 1.103e-1 |
+| 1 | 16 | 2.046e-3 (2.006) | 6.611e-3 (2.022) | 1.466e-2 (2.048) | 2.628e-2 (2.070) |
+| 1 | 32 | 5.110e-4 (2.002) | 1.646e-3 (2.006) | 3.632e-3 (2.013) | 6.463e-3 (2.024) |
+| 1 | 64 | 1.277e-4 (2.000) | 4.112e-4 (2.001) | 9.057e-4 (2.003) | 1.609e-3 (2.006) |
+| 1 | 128 | 3.193e-5 (2.000) | 1.028e-4 (2.000) | 2.263e-4 (2.001) | 4.018e-4 (2.002) |
+| 2 | 4 | 2.502e-4 | 3.580e-3 | 1.546e-2 | 7.316e-2 |
+| 2 | 8 | 1.629e-5 (3.941) | 2.524e-4 (3.826) | 1.214e-3 (3.670) | 3.593e-3 (4.348) |
+| 2 | 16 | 1.029e-6 (3.985) | 1.632e-5 (3.951) | 8.147e-5 (3.897) | 2.526e-4 (3.830) |
+| 2 | 32 | 6.446e-8 (3.996) | 1.029e-6 (3.987) | 5.191e-6 (3.972) | 1.632e-5 (3.952) |
+| 2 | 64 | 4.031e-9 (3.999) | 6.446e-8 (3.997) | 3.261e-7 (3.993) | 1.029e-6 (3.987) |
+
+3D, modes `(m, n) = (1,0), (0,1), (1,1), (2,0), (2,1)`,
+`ω = 5.3166, 6.3138, 7.1289, 7.8363, 8.6024 rad/s`:
+
+| P | nx | (1,0) | (0,1) | (1,1) | (2,0) | (2,1) |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 4 | 3.344e-2 | 5.318e-2 | 5.934e-2 | 1.121e-1 | 1.237e-1 |
+| 1 | 8 | 8.221e-3 (2.024) | 1.299e-2 (2.034) | 1.459e-2 (2.024) | 2.684e-2 (2.062) | 2.991e-2 (2.048) |
+| 1 | 16 | 2.046e-3 (2.006) | 3.226e-3 (2.009) | 3.631e-3 (2.007) | 6.611e-3 (2.022) | 7.392e-3 (2.017) |
+| 1 | 32 | 5.110e-4 (2.002) | 8.051e-4 (2.002) | 9.067e-4 (2.002) | 1.646e-3 (2.006) | 1.842e-3 (2.004) |
+| 2 | 4 | 2.502e-4 | 7.664e-4 | 1.125e-3 | 3.580e-3 | 4.661e-3 |
+| 2 | 8 | 1.629e-5 (3.941) | 5.104e-5 (3.908) | 7.797e-5 (3.850) | 2.524e-4 (3.826) | 3.482e-4 (3.743) |
+| 2 | 16 | 1.029e-6 (3.985) | 3.244e-6 (3.976) | 5.011e-6 (3.960) | 1.632e-5 (3.951) | 2.294e-5 (3.924) |
+
+All errors are positive and decrease monotonically. The 3D `(m, 0)` errors
+equal the 2D mode `m` errors on matching meshes. With `Q_p` elements on a
+tensor-product mesh, the discrete modes that are constant in y are the 2D
+discrete modes. The bounded test asserts this to `rtol = 1e-10` as a
+consistency check between the 2D and 3D paths.
+
+**Error budget.** Absolute and relative tolerances are given separately.
+- *Oracle evaluation:* a few flops, relative error about 1e-15.
+- *Coefficient extraction:* defect ≤ 2.2e-16 relative (threshold 1e-13).
+- *Condensation and eigensolver:* backward-stable direct methods; pencil
+  asymmetry threshold 1e-12, off-surface rows of `Meff` threshold 1e-12,
+  null eigenvalue `|λ₀/λ₁| < 1e-10`. The resulting ω error is ≪ 1e-10,
+  below the smallest FE error used (6.4e-8).
+- *Bounded test* (2D P1 and P2 on nx = 8, 16, 32; 3D P1 on nx = 4, 8,
+  16):
+  - rates of the first three modes `> 2p − 0.25`, and the last rate
+    within `0.03p` of `2p` (observed deviation ≤ 0.013 for P1 and ≤ 0.028
+    for P2);
+  - finest-level relative error below per-mode thresholds 10–25% above
+    the observed values. The error is deterministic, so the margin only
+    absorbs cross-platform roundoff and catches a larger change of the
+    error constant;
+  - every listed mode within 1% on the finest level;
+  - βₕ and 2D/3D agreement `rtol = 1e-10` (observed ≤ 2.5e-14);
+  - `ω_h > ω` and monotone decrease without slack (smallest error
+    6.4e-8 ≥ 1e4 × the roundoff floor).
+
+**Sensitivity.** The bounded test fails when the `FreeSurface` stiffness
+`βₕ g u κ` is scaled by 1.01: the rates, the finest-level thresholds and
+the βₕ independence fail in every case.
+
+**Limitations.** Uniform Cartesian meshes, flat bottom and vertical walls
+only, frequency-domain operator only. The time-domain operator (with or
+without `αₕ` from `TimeConfig`), damping zones, structures on part of the
+surface and Gmsh meshes are not exercised. Modes are non-degenerate by
+choice of `W/L`.
+
 ## Existing analytical and limit checks
 
 The repository also contains focused analytical/limit checks for:
