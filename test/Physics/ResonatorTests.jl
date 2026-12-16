@@ -13,9 +13,9 @@ import HydroElasticFEM.Physics as P
   @test resn_def.ωn1 ≈ sqrt(5.9e3 / 1e3)
 end
 
-# Contract from d1b67d7, as accepted by the coordinator (s3-00-integration):
-# signed or zero finite M, K and C; finite ρw > 0; ωn1 = √(K/M) as a
-# Float64, or `nothing` when M = 0 or K/M < 0. Oracle: closed-form √(K/M).
+# Parameter policy: M, K and C may be signed or zero and must be finite;
+# ρw must be finite and > 0; ωn1 = √(K/M) as a Float64, or `nothing` when
+# M = 0 or K/M < 0. Oracle: closed-form √(K/M).
 @testset "Resonator parameter contract" begin
   quiet(r) = redirect_stdout(() -> P.print_parameters(r), devnull)
   for (M, K, expected) in ((1.0, -4.0, nothing), (-1.0, 4.0, nothing),

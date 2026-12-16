@@ -1,0 +1,13 @@
+# Exceptions to the static checks in this directory. Each entry maps a
+# repository-relative path to the reason it is exempt. Keep the lists short:
+# an entry exempts the whole file.
+
+# check_registration.jl: files that may call random-number functions
+# without an explicit seeded RNG.
+[unseeded_rng]
+
+# check_process_refs.jl: files that may contain the patterns it rejects.
+[process_references]
+".github/coverage/check_process_refs.jl" = "defines the rejected patterns"
+".github/coverage/test_tooling.jl" = """\
+  writes rejected text into temporary files to test the check"""

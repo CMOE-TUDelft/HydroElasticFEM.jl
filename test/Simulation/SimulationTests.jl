@@ -17,7 +17,7 @@ include("SpectralForcingTests.jl")
 include("ZeroRhsTests.jl")
 include("TimeSchemeTests.jl")
 
-function _single_frequency_state(; H=0.2, T=5.0, h=10.0, θ=0.0)
+function _sim_single_frequency_state(; H=0.2, T=5.0, h=10.0, θ=0.0)
   spec = WaveSpec.ContinuousSpectrums.RegularWave(H, T)
   ds = WaveSpec.SpectralSpreading.DiscreteSpectralSpreading(spec; mess=false)
   spread = WaveSpec.AngularSpreading.DiscreteAngularSpreading(θ)
@@ -248,7 +248,7 @@ end
   end
 
   @testset "simulate — potential flow boundary conditions" begin
-    state = _single_frequency_state(h=10.0)
+    state = _sim_single_frequency_state(h=10.0)
     ω = state.ω[1]
     config = SM.FreqDomainConfig(ω=ω)
 
@@ -317,7 +317,7 @@ end
   end
 
   @testset "simulate — damping-zone frequency domain" begin
-    state = _single_frequency_state(h=10.0)
+    state = _sim_single_frequency_state(h=10.0)
     ω = state.ω[1]
     config = SM.FreqDomainConfig(ω=ω)
 

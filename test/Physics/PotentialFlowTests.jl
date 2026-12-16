@@ -6,7 +6,7 @@ import HydroElasticFEM.Geometry as G
 import HydroElasticFEM.Simulation as SM
 import HydroElasticFEM.ParameterHandler as PH
 
-function _single_frequency_state(; H=0.2, T=5.0, h=10.0, θ=0.0)
+function _pf_single_frequency_state(; H=0.2, T=5.0, h=10.0, θ=0.0)
   spec = WaveSpec.ContinuousSpectrums.RegularWave(H, T)
   ds = WaveSpec.SpectralSpreading.DiscreteSpectralSpreading(spec; mess=false)
   spread = WaveSpec.AngularSpreading.DiscreteAngularSpreading(θ)
@@ -17,7 +17,7 @@ function _single_frequency_state(; H=0.2, T=5.0, h=10.0, θ=0.0)
 end
 
 function _multi_frequency_state()
-  single = _single_frequency_state()
+  single = _pf_single_frequency_state()
   ω = [single.ω[1], 1.25 * single.ω[1]]
   k = [single.k[1], WaveSpec.AiryWaves.solve_wavenumber(ω[2], single.h)]
   WaveSpec.AiryWaves.AiryState(single.spectrum, single.spread, length(ω), single.nθ, ω, k, single.θ, single.h, single.seed)
@@ -61,7 +61,7 @@ end
 end
 
 @testset "PotentialFlow boundary conditions" begin
-  state = _single_frequency_state()
+  state = _pf_single_frequency_state()
   ω = state.ω[1]
 
   pf_rad = P.PotentialFlow(

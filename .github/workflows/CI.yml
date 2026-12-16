@@ -40,8 +40,14 @@ jobs:
 
       - uses: julia-actions/julia-buildpkg@v1
 
-      - name: Check test registration
+      - name: Check test registration and seeded randomness
         run: julia --startup-file=no .github/coverage/check_registration.jl
+
+      - name: Check test-suite global names
+        run: julia --startup-file=no .github/coverage/check_helper_collisions.jl
+
+      - name: Check for development-process references
+        run: julia --startup-file=no .github/coverage/check_process_refs.jl
 
       # Tests run at -O1: almost all test time is LLVM optimisation of Gridap's
       # generated code, which -O1 cuts ~7x with the same results (julia-runtest

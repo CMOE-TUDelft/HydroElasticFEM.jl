@@ -115,8 +115,8 @@ end
     @test P.effective_mass_density(rg, 1.0, Point(0.0, 0.0)) ≈ 2.0 * 4 / 3
   end
 
-  # Contract from d1b67d7, as accepted by the coordinator: signed finite
-  # M, K, C, n; finite ρw > 0. Oracle: the closed-form effective mass
+  # Parameter policy: M, K, C and n may be signed and must be finite; ρw
+  # must be finite and > 0. Oracle: the closed-form effective mass
   # n M (K - iωC) / (ρw (K - iωC - ω²M)), evaluated by hand.
   @testset "signed and nonfinite parameters" begin
     signed = P.ResonatorField(M=-1.0, K=-2.0, C=-3.0, n=-4.0, ρw=5.0)

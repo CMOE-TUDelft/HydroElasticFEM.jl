@@ -16,11 +16,37 @@ The test summary must have no failures or errors. On macOS ARM64 the Gmsh and
 Liu tests are skipped due to an upstream JIT crash. An interface-trace test is
 also marked broken. Julia reports both skips and expected-broken tests as broken.
 
+Pass and broken counts are not recorded here: they change whenever tests are
+added and differ by platform. The latest measured counts, the platform
+differences and per-file wall times are in
+[`.github/coverage/REPORT.md`](.github/coverage/REPORT.md); reproduce them
+with the `Pkg.test` command above (CI runs it with one Julia thread at `-O1`).
+
 ### Test registration and line coverage
 
 CI checks that every Julia test file is reachable through literal `include`
 calls from `test/runtests.jl`. The registration check is static:
 platform-conditional includes still need to be exercised on suitable runners.
+The same script fails on any `rand`, `randn`, `randperm` or similar call in
+the suite that does not take an explicit seeded RNG as its first argument;
+use a local `rng = Random.Xoshiro(seed)`. Two further static checks run
+next to it. `check_helper_collisions.jl` fails when two files of the suite
+define the same global name: `include` evaluates every file in `Main`, so a
+second definition silently replaces the first and results depend on include
+order. Give file-local helpers a unique name or put them inside a module.
+`check_process_refs.jl` fails when tracked content under `src`, `test`,
+`docs/src`, `verification`, `.github` or `benchmark`, or `NEWS.md` and
+`verification_catalogue.md`, refers to the development process (agent or
+session identifiers, coordinator, PI or handover references, development
+notes paths or local home paths). Justified exceptions are listed in
+`.github/coverage/allowlist.toml`.
+
+```bash
+julia --startup-file=no .github/coverage/check_registration.jl
+julia --startup-file=no .github/coverage/check_helper_collisions.jl
+julia --startup-file=no .github/coverage/check_process_refs.jl
+julia --startup-file=no --project=.github/coverage .github/coverage/test_tooling.jl
+```
 
 To reproduce the coverage job from the repository root:
 

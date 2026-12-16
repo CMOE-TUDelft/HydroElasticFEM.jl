@@ -21,9 +21,9 @@ using .LiuBenchmarkGmsh
 import HydroElasticFEM.Geometry as G
 
 # Same platform guard used by other Gmsh tests in this repository.
-const _GMSH_SKIP = Sys.isapple() && Sys.ARCH == :aarch64
+const _LIU_GMSH_SKIP = Sys.isapple() && Sys.ARCH == :aarch64
 
-if _GMSH_SKIP
+if _LIU_GMSH_SKIP
   @warn "Liu benchmark tests skipped: Julia 1.11 JIT crash on macOS ARM64 " *
         "(upstream GridapGmsh incompatibility). Run on Linux/x86-64 to verify."
 
