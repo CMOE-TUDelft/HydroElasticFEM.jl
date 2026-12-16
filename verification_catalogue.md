@@ -227,7 +227,233 @@ as follows:
 
 **Limitations.** Only uniform Cartesian meshes, one wavenumber per cell
 (`j = 1`), `τ = 0` and the 1D membrane in 2D are covered. 3D, the time
-domain, resonators, damping zones and non-periodic ends are not exercised.
+domain, damping zones and non-periodic ends are not exercised.
+
+## Resonator-loaded membrane dispersion relation
+
+**Status:** implemented. Full sweep:
+[`verification/resonator_membrane_dispersion.jl`](verification/resonator_membrane_dispersion.jl);
+bounded test: `test/Verification/ResonatorMembraneDispersionTests.jl`
+(about 25 s at `-O1`, one thread). It extends the membrane–fluid case
+above with a uniform `ResonatorField` on the membrane and uses the same
+periodic cell, condensation (`membrane_condensed_operator`, which takes
+the field as an extra entity after the membrane) and coefficient recovery.
+
+**Model.** As above, plus `ResonatorField(M, K, C, n, ρw)` on `Γη`. Its
+weak form (`Physics/Structures/ResonatorField.jl`, `CouplingTerms.jl`) is
+
+```text
+∫Γ (nM/ρw) ξ qₜₜ + (nK/ρw)(q − η)(ξ − v) + (nC/ρw)(qₜ − ηₜ)(ξ − v),
+```
+
+so the strong form adds `(nK/ρw)(η − q) + (nC/ρw)(ηₜ − qₜ)` to the
+membrane equation, and the resonator equation is
+
+```text
+(nM/ρw) qₜₜ + (nK/ρw)(q − η) + (nC/ρw)(qₜ − ηₜ) = 0.
+```
+
+**Independent solution.** With `∂ₜ → −iω` the resonator row gives
+`q = Kc η/(Kc − ω²M)`, where `Kc = K − iωC`. Then
+`(nKc/ρw)(η − q) = −ω² (nM/ρw) Kc/(Kc − ω²M) η`, an added mass. The
+separation of variables of the bare membrane then gives, with `λ = ω²`,
+`t = tanh kh`, `μ = nM/ρw` and, for `C = 0`, `λr = K/M`,
+
+```text
+F(λ) = λ (1 + mᵨ k t + μ k t λr/(λr − λ)) − (g k + Tᵨ k³) t = 0.
+```
+
+No package routine (in particular not `effective_mass_density`) is used.
+`F` is strictly increasing on `(0, λr)` and on `(λr, ∞)`: the derivative
+of `λ λr/(λr − λ)` is `λr²/(λr − λ)² > 0`. Also `F(0) < 0`, `F → +∞` as
+`λ → λr⁻` and `F → −∞` as `λ → λr⁺`. So each `k` has exactly one lower
+root (`ω < ωr = √λr`) and one upper root (`ω > ωr`). Clearing the
+denominator gives
+
+```text
+(1 + a) λ² − ((1 + a + b) λr + Ω²) λ + Ω² λr = 0,
+a = mᵨ k t,  b = μ k t,  Ω² = (g k + Tᵨ k³) t.
+```
+
+Both roots are positive, so the upper root is below the sum of the roots
+`S`. The oracle bisects `F` in `λ` on the brackets `(0, λr)` and
+`(λr, S)`, never evaluating the endpoints. It stops when the bracket is
+within `4 eps` of `λ`. The test checks the bisection against the
+cancellation-free roots of the quadratic (`rtol = 1e-13`).
+
+**No band gap under fluid loading.** Without the fluid (dry membrane on
+the hydrostatic spring `g`), `λ m_eff(λ) = g + Tᵨ k²` has no real `k`
+wherever `λ m_eff(λ) < g`, with `m_eff = mᵨ + μλr/(λr − λ)`. That set
+contains the negative-effective-mass interval
+`ωr < ω < ωr √(1 + μ/mᵨ)`. With the fluid, divide by `k t`: for fixed
+`ω ≠ ωr`,
+`G(k) = λ/(k tanh kh) + λ m_eff − g − Tᵨ k²` decreases strictly, since
+`k tanh kh` increases. It goes from `+∞` as `k → 0` to `−∞` as `k → ∞`
+provided `Tᵨ > 0`. With `Tᵨ = 0`, `G → λ m_eff − g`, and there is no
+real `k` wherever `λ m_eff ≥ g`: the mass-loaded cut-off. For `Tᵨ > 0`,
+every `ω ≠ ωr` therefore has exactly one real `k > 0`, at any depth, and
+the fluid added mass `1/(k t)` closes the dry gap. At `ω = ωr` the
+resonator row forces `η = 0`, so there is no `k` mode. The statement
+concerns propagating modes; evanescent roots `k = iκ` exist at every
+`ω`. The test asserts that the upper branches for `ωr = 10` and
+`ωr = 20` lie in the negative-mass interval, with `m_eff < 0`, and are
+propagating FE modes within 1%.
+
+**Method.** The potential is eliminated as for the bare membrane. That
+leaves `(Kr − iωCr − ω²Mr) x = 0` on `x = (η, q)`, with the null-space
+basis of `∫η = 0`. For `C = 0` the pencil is symmetric and is solved
+densely. In addition to the bare-membrane block checks, the test requires
+that the field does not couple to `ϕ` (`Kϕq = Cϕq = 0`). The `k` sector
+holds four modes: two branches, each as a cos/sin pair. They are the four
+eigenvectors with the largest `Mr`-weighted projection onto the nodal
+`cos kx` and `sin kx` in `η` and in `q`, and each captures more than
+0.999. The fifth best-captured mode captures less than 1e-3, i.e. the
+sector is complete. The lower and upper branches are the smallest and
+largest of the four.
+
+**Results** (`g = 9.81`, `mᵨ = 0.05 m`, `Tᵨ = 0.25 m³/s²`, `L = 1 m`,
+`k = 2π`, `n = 1 /m`, `M = 51.25 kg`, `ρw = 1025`, so `μ = 0.05 m`;
+`K = M ωr²`). The bare-membrane frequency is 9.68 rad/s (deep). The
+tables give the relative errors `(ω_h − ω)/ω` and the rates
+`log₂(e_h/e_{h/2})`.
+
+P1, deep (`kh = 3`, `ny = nx/2`):
+
+| nx | ωr=10 ω₋ | rate | ωr=10 ω₊ | rate | ωr=5 ω₋ | rate | ωr=5 ω₊ | rate | ωr=20 ω₋ | rate | ωr=20 ω₊ | rate |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 8 | 1.601e-2 | – | 1.652e-2 | – | 1.717e-3 | – | 3.101e-2 | – | 2.678e-2 | – | 5.843e-3 | – |
+| 16 | 4.064e-3 | 1.978 | 4.002e-3 | 2.045 | 4.396e-4 | 1.966 | 7.639e-3 | 2.022 | 6.644e-3 | 2.011 | 1.428e-3 | 2.033 |
+| 32 | 1.020e-3 | 1.995 | 9.923e-4 | 2.012 | 1.105e-4 | 1.992 | 1.902e-3 | 2.006 | 1.657e-3 | 2.003 | 3.550e-4 | 2.008 |
+| 64 | 2.551e-4 | 1.999 | 2.476e-4 | 2.003 | 2.767e-5 | 1.998 | 4.751e-4 | 2.001 | 4.141e-4 | 2.001 | 8.862e-5 | 2.002 |
+| 128 | 6.379e-5 | 2.000 | 6.186e-5 | 2.001 | 6.920e-6 | 1.999 | 1.187e-4 | 2.000 | 1.035e-4 | 2.000 | 2.215e-5 | 2.001 |
+
+P2, deep:
+
+| nx | ωr=10 ω₋ | rate | ωr=10 ω₊ | rate | ωr=5 ω₋ | rate | ωr=5 ω₊ | rate | ωr=20 ω₋ | rate | ωr=20 ω₊ | rate |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 4 | 2.260e-3 | – | 2.155e-3 | – | 2.504e-4 | – | 4.169e-3 | – | 3.662e-3 | – | 7.554e-4 | – |
+| 8 | 1.565e-4 | 3.852 | 1.490e-4 | 3.854 | 1.728e-5 | 3.857 | 2.883e-4 | 3.854 | 2.530e-4 | 3.855 | 5.259e-5 | 3.845 |
+| 16 | 1.006e-5 | 3.960 | 9.588e-6 | 3.958 | 1.108e-6 | 3.963 | 1.854e-5 | 3.959 | 1.626e-5 | 3.960 | 3.389e-6 | 3.956 |
+| 32 | 6.330e-7 | 3.990 | 6.038e-7 | 3.989 | 6.972e-8 | 3.991 | 1.167e-6 | 3.989 | 1.023e-6 | 3.990 | 2.135e-7 | 3.989 |
+| 64 | 3.963e-8 | 3.997 | 3.781e-8 | 3.997 | 4.363e-9 | 3.998 | 7.307e-8 | 3.997 | 6.407e-8 | 3.997 | 1.337e-8 | 3.997 |
+
+Shallow (`kh = 0.3`, `ny = nx/8`), `ωr = 3`:
+
+| nx | P1 ω₋ | rate | P1 ω₊ | rate | nx | P2 ω₋ | rate | P2 ω₊ | rate |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 8 | 7.668e-4 | – | 3.910e-2 | – | 4 | 1.113e-4 | – | 5.117e-3 | – |
+| 16 | 1.986e-4 | 1.949 | 9.625e-3 | 2.022 | 8 | 7.649e-6 | 3.864 | 3.487e-4 | 3.875 |
+| 32 | 5.009e-5 | 1.987 | 2.397e-3 | 2.006 | 16 | 4.897e-7 | 3.965 | 2.231e-5 | 3.966 |
+| 64 | 1.255e-5 | 1.997 | 5.985e-4 | 2.001 | 32 | 3.079e-8 | 3.991 | 1.403e-6 | 3.991 |
+| 128 | 3.140e-6 | 1.999 | 1.496e-4 | 2.000 | 64 | 1.928e-9 | 3.997 | 8.782e-8 | 3.998 |
+
+Every branch converges at `O(h^{2p})`; the last rates are within 0.002
+(P1) and 0.003 (P2) of `2p`. All errors are positive. Unlike the bare
+membrane, this is not asserted: the upper branch has infinitely many
+eigenvalues below it (the lower branch accumulates at `λr⁻`), so the
+min–max argument does not apply to it.
+
+**Error budget near the resonance.** For P1 on a uniform periodic mesh
+every reduced block is circulant. The discrete `k` mode is then the same
+Fourier mode in `η` and `q`, and the resonator terms are exact: they act
+on `q` and `η` through the same `Γ` mass matrix. Both discrete branches
+therefore solve the exact relation with discrete host coefficients
+`A′_h ≈ A′ = 1/(k t) + mᵨ` and `Ω′²_h ≈ Ω′² = g + Tᵨ k²` (per unit `k t`).
+The test recovers `(A′_h, Ω′²_h)` from the two branches and reproduces
+the bare-membrane discrete frequency `Ω′_h/√A′_h` (`rtol = 1e-10`,
+observed ≤ 2e-14). At `nx = 16`, `δA′/A′ = −9.6e-3` and
+`δΩ′²/Ω′² = +6.5e-3`. Linearising,
+
+```text
+δλ = (δΩ′² − λ δA′) / (A′ + μ λr²/(λr − λ)²).
+```
+
+The resonator term makes the denominator grow as `λ → λr`. Near
+resonance the frequency error is therefore attenuated, by
+`χ = A′/(A′ + μλr²/(λr − λ)²)` relative to a host with the same coefficient
+errors: `χ = 0.025` for the `ωr = 5` lower branch (`|λ − λr|/λr = 0.08`),
+`0.011` for the shallow `ωr = 3` lower branch, and `0.26` for the `ωr = 20`
+upper branch. The formula reproduces the observed branch errors to
+≤ 1.3e-2 relative (the second-order remainder; test `rtol = 0.05`).
+Quantities derived from `ω` are amplified, not attenuated:
+- the resonator amplitude `q/η = λr/(λr − λ)` has relative error
+  `λ/|λr − λ| · δλ/λ`, which is 11.9 × for the `ωr = 5` lower branch;
+- the decay rate `γ ∝ 1/((1 + a)(λr − λ)² + b λr²)` is more sensitive to
+  `λ` near resonance, but stays bounded (its denominator is ≥ `b λr²`);
+- the group velocity tends to 0 on the lower branch as `ω → ωr`, so a
+  fixed `ω` error maps to an unbounded `k` error.
+
+The oracle itself is well conditioned near the pole. Evaluating
+`λr − λ` costs a relative error `eps λ/|λr − λ|`, but `F′` grows like
+`b λr²/(λr − λ)²`, so the root moves by only about `eps λ`.
+
+**Limits** (P1, `nx = 16`, deep). The first-order shifts are derived from
+`F`; their remainders are `O(μ)` and `O(λ/λr)`. The discrete shift also
+carries the `≈ 1e-2` host-coefficient error.
+- `n → 0` (`n = 1e-5`, `μ = 5e-7 m`, `ωr = 20`): `δω₋/ω₋ =
+  −μλr/(2A′(λr − λ₀))` towards the bare membrane `λ₀ = Ω′²/A′`, and
+  `(ω₊ − ωr)/ωr = μλr/(2(λr A′ − Ω′²))` (both `∓1.56e-6`). The
+  oracle matches these to ≤ 3.3e-6 relative (test `1e-4`). The discrete
+  shifts, taken against the discrete bare membrane and `ωr`, match to
+  1.5e-2 (test `0.05`).
+- `K → ∞` (`ωr = 200`): the lower branch tends to the bare membrane with
+  `mᵨ + μ` (rigidly attached mass), with `δω₋/ω₋ = −μλ₀/(2λr(A′ + μ))`,
+  `λ₀ = Ω′²/(A′ + μ)` (`−1.82e-4`). The oracle matches to 1.3e-3 (test
+  `1e-2`). The discrete shift against `Membrane(mᵨ + μ)` matches to
+  2.4e-2 (test `0.05`).
+
+**Damped field** (`C = 2ζ√(KM)`, `ωr = 10`, P2, `nx = 16`). The quadratic
+eigenproblem is linearised with `s = −iω`. Two properties are derived.
+- *Passivity.* `Kr` and `Mr` are symmetric positive definite: `g > 0`
+  plus the semidefinite spring term, and the fluid added mass with
+  `μ > 0`. `Cr` is symmetric positive semidefinite: its quadratic form is
+  `(nC/ρw) ∫(q̇ − η̇)² ≥ 0`. From `x*(Kr + sCr + s²Mr)x = 0`, every mode
+  has `Re s ≤ 0`. Equality needs `Cr x = 0`, i.e. `q_h ≡ η_h`, and then
+  the resonator row gives `λ μ M_Γ q = 0`. That forces `λ = 0`, which `Kr`
+  positive definite excludes. So `Im ω < 0` for all modes. Observed: `max Im ω = −2.06e-3`; `Cr`
+  asymmetry ≤ 1e-16, minimum scaled eigenvalue −3.5e-16 (thresholds
+  1e-14).
+- *Small-ζ decay rate.* Implicit differentiation of
+  `ω²(1 + a + b Kc/(Kc − ω²M)) − Ω² = 0` at `C = 0` gives
+  `γ = −Im ω = ζ√λr b ω⁴/((1 + a)(λr − ω²)² + b λr²)`. Complex
+  conjugation maps roots at `C` to roots at `−C` (`(ω, C) → (ω̄, −C)`),
+  and the root is simple (`∂F/∂ω > 0` at `C = 0`), so
+  `ω(−C) = conj ω(C)`: `Im ω` is odd in `C` and the relative remainder is
+  `O(ζ²)`.
+
+`−Im ω_h / γ − 1` is listed below. For ζ ≤ 1e-2 it is dominated by the
+FE error of `ω` (≈ 1e-5) times the sensitivity of `γ`; the `O(ζ²)`
+remainder appears at ζ = 5e-2 (≈ 1.2 ζ²). The test uses ζ = 1e-3 with
+`rtol = 5e-4`.
+
+| ζ | lower | upper |
+|---:|---:|---:|
+| 1e-3 | +7.2e-5 | −9.2e-6 |
+| 1e-2 | −4.6e-5 | +1.4e-5 |
+| 5e-2 | −2.9e-3 | +5.9e-4 |
+
+**Error budget (other sources).** Absolute and relative tolerances are
+given separately.
+- *Oracle:* the bisection agrees with the quadratic roots to ≤ 1e-13 relative.
+- *Coefficient recovery and pencil symmetry:* as for the bare membrane
+  (≤ 2e-16 and ≤ 5e-16).
+- *Bounded test thresholds:*
+  - rates `> 2p − 0.25`, and the last rate within `0.03p` of `2p`
+    (observed deviation ≤ 0.012 for P1 at `nx = 32` and ≤ 0.042 for P2 at
+    `nx = 16`);
+  - finest-level caps 1.3–1.5 × the observed errors.
+
+**Sensitivity.** The bounded test fails when the operator is perturbed
+as follows:
+- the spring coupling `∫ nK/ρw (η v − q v − η ξ)` scaled by 1.01
+  (29 failures);
+- the resonator inertia scaled by 1.01 (29 failures);
+- the dashpot coupling to the host removed (the damped checks fail).
+
+**Limitations.** Covered: uniform `n`, `M`, `K`, `C`; `j = 1`; the 1D
+membrane in 2D; positive parameters. Not covered: graded fields,
+signed parameters, time domain, plates, and frequencies within
+round-off of `ωr`.
 
 ## Sloshing in a closed rectangular tank
 

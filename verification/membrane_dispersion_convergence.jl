@@ -68,19 +68,25 @@ function _select_mode(ωs, vecs, B, c, s)
 end
 
 """
-    membrane_dispersion_frequency(; wavelength=1.0, kh, mᵨ, Tᵨ, g=9.81,
-                                   nx, ny, order) -> NamedTuple
+    membrane_condensed_operator(; wavelength=1.0, kh, mᵨ, Tᵨ, g=9.81, nx,
+                                 ny, order, extra_entities=()) -> NamedTuple
 
-Discrete frequency of the `k = 2π/wavelength` mode of the production
-`PotentialFlow` + `Membrane` frequency-domain operator on a cell that is
-one wavelength long, periodic in x, of depth `h = kh/k`, with the membrane
-covering the whole top boundary. The coupled operator is reduced to the
-membrane unknowns by exact (direct-solver) condensation of the potential
-and the incompressibility constraint `∫η = 0`; the reduced problem is a
-symmetric generalized eigenproblem solved densely.
+Production frequency-domain operator of `PotentialFlow` + `Membrane`
+(followed by `extra_entities`, e.g. a `ResonatorField` on `:Γη`) on a cell
+that is one wavelength long, periodic in x, of depth `h = kh/k`, with the
+membrane covering the whole top boundary. The potential is eliminated by
+exact (direct-solver) condensation, and the incompressibility constraint
+`∫η = 0` by an orthonormal null-space basis `Z`, leaving
+
+    (Kr − iω Cr − ω² Mr) x = 0
+
+on the structural unknowns `x` (membrane first, then the extra entities in
+order). `basis[sym] = (c, s)` are the nodal interpolants of `cos kx` and
+`sin kx` in field `sym`, embedded in the structural vector and projected
+by `Z'`; `host` is the membrane field symbol.
 """
-function membrane_dispersion_frequency(; wavelength=1.0, kh, mᵨ, Tᵨ,
-                                         g=9.81, nx, ny, order)
+function membrane_condensed_operator(; wavelength=1.0, kh, mᵨ, Tᵨ, g=9.81,
+                                       nx, ny, order, extra_entities=())
   k = 2π / wavelength
   h = kh / k
   structure = D.StructureDomain(L=wavelength, x₀=[0.0, h])
@@ -91,46 +97,83 @@ function membrane_dispersion_frequency(; wavelength=1.0, kh, mᵨ, Tᵨ,
   fluid = P.PotentialFlow(g=g, fe=fe, space_domain_symbol=:Ω)
   membrane = P.Membrane(L=wavelength, mᵨ=mᵨ, Tᵨ=Tᵨ, g=g, fe=fe,
                         space_domain_symbol=:Γη)
-  ops = _operator_coefficients(tank, P.PhysicsParameters[fluid, membrane])
+  structural = (membrane, extra_entities...)
+  ops = _operator_coefficients(tank,
+                               P.PhysicsParameters[fluid, structural...])
   X = SM.get_trial_fe_space(ops.problem)
   fmap = SM.get_field_map(ops.problem)
   iϕ = _field_range(X, fmap, P.variable_symbol(fluid))
   iη = _field_range(X, fmap, P.variable_symbol(membrane))
+  ranges = [_field_range(X, fmap, P.variable_symbol(e)) for e in structural]
+  is = reduce(vcat, collect.(ranges))
+  iextra = setdiff(is, iη)
   K, C, M = ops.K, ops.C, ops.M
 
-  # Block structure required by the derivation (exactly zero blocks).
-  zero_blocks = maximum(norm, (M[iϕ, :], M[:, iϕ], C[iϕ, iϕ], C[iη, iη],
-                               K[iϕ, iη], K[iη, iϕ]))
+  # Block structure required by the derivation (exactly zero blocks). The
+  # extra entities do not couple to the potential.
+  zero_blocks = maximum(norm, (M[iϕ, :], M[:, iϕ], C[iϕ, iϕ],
+                               K[iϕ, is], K[is, iϕ],
+                               C[iϕ, iextra], C[iextra, iϕ]))
   antisymmetry = norm(C[iϕ, iη] + C[iη, iϕ]') / norm(C[iϕ, iη])
 
-  # Rows ϕ: Kϕϕ ϕ - iω Cϕη η = 0;  rows η: -iω Cηϕ ϕ + (Kηη - ω²Mηη) η = 0.
-  # Eliminating ϕ: Kηη η = ω² (Mηη - Cηϕ Kϕϕ⁺ Cϕη) η, with ∫η = 0 (the
-  # constant-test row of the ϕ block). Kϕϕ⁺ is applied through the
-  # augmented (zero-mean) Neumann system.
+  # Rows ϕ: Kϕϕ ϕ - iω Cϕs x = 0;
+  # rows s: -iω Csϕ ϕ + (Kss - iω Css - ω²Mss) x = 0.
+  # Eliminating ϕ = iω Kϕϕ⁺ Cϕs x:
+  #   (Kss - iω Css - ω² (Mss - Csϕ Kϕϕ⁺ Cϕs)) x = 0,
+  # with ∫η = 0 (the constant-test row of the ϕ block). Kϕϕ⁺ is applied
+  # through the augmented (zero-mean) Neumann system.
   nϕ = length(iϕ)
   e = ones(nϕ)
   Kϕ = K[iϕ, iϕ]
   augmented = lu([Kϕ sparse(e); sparse(e') 0.0])
-  Cϕη = Matrix(C[iϕ, iη])
-  rhs = [Cϕη; zeros(1, length(iη))]
+  Cϕs = Matrix(C[iϕ, is])
+  rhs = [Cϕs; zeros(1, length(is))]
   Y = (augmented \ rhs)[1:nϕ, :]
-  Meff = Matrix(M[iη, iη]) - Matrix(C[iη, iϕ]) * Y
-  Keff = Matrix(K[iη, iη])
-  Z = nullspace(reshape(vec(sum(Cϕη, dims=1)), 1, :))
-  Kr = Z' * Keff * Z
-  Mr = Z' * Meff * Z
+  Meff = Matrix(M[is, is]) - Matrix(C[is, iϕ]) * Y
+  Keff = Matrix(K[is, is])
+  Ceff = Matrix(C[is, is])
+  Z = nullspace(reshape(vec(sum(Cϕs, dims=1)), 1, :))
+
+  basis = Dict{Symbol,Tuple{Vector{Float64},Vector{Float64}}}()
+  for (entity, r) in zip(structural, ranges)
+    sym = P.variable_symbol(entity)
+    U = X[fmap[sym]]
+    local_range = findall(in(r), is)
+    embed(f) = (v = zeros(length(is)); v[local_range] = _nodal(f, U); v)
+    basis[sym] = (Z' * embed(x -> cos(k * x[1])),
+                  Z' * embed(x -> sin(k * x[1])))
+  end
+  (; Kr=Z' * Keff * Z, Mr=Z' * Meff * Z, Cr=Z' * Ceff * Z, basis,
+     host=P.variable_symbol(membrane), k, h,
+     quadratic_defect=ops.quadratic_defect, zero_blocks, antisymmetry,
+     structural_damping=norm(Ceff), ndofs=size(K, 1))
+end
+
+"""
+    membrane_dispersion_frequency(; wavelength=1.0, kh, mᵨ, Tᵨ, g=9.81,
+                                   nx, ny, order) -> NamedTuple
+
+Discrete frequency of the `k = 2π/wavelength` mode of the production
+`PotentialFlow` + `Membrane` frequency-domain operator on the periodic cell
+of [`membrane_condensed_operator`](@ref). The reduced problem
+`Kr x = ω² Mr x` is a symmetric generalized eigenproblem solved densely.
+"""
+function membrane_dispersion_frequency(; wavelength=1.0, kh, mᵨ, Tᵨ,
+                                         g=9.81, nx, ny, order)
+  op = membrane_condensed_operator(; wavelength, kh, mᵨ, Tᵨ, g, nx, ny,
+                                     order)
+  Kr, Mr = op.Kr, op.Mr
   asymmetry = max(_relative_asymmetry(Kr), _relative_asymmetry(Mr))
   F = eigen(Symmetric((Kr + Kr') / 2), Symmetric((Mr + Mr') / 2))
   minimum(F.values) > 0 || error("non-positive reduced eigenvalue")
 
-  Uη = X[fmap[P.variable_symbol(membrane)]]
-  c = Z' * _nodal(x -> cos(k * x[1]), Uη)
-  s = Z' * _nodal(x -> sin(k * x[1]), Uη)
+  c, s = op.basis[op.host]
   mode = _select_mode(sqrt.(F.values), F.vectors, Symmetric(Mr), c, s)
-  ω_exact = membrane_dispersion_exact(k, h; g, mᵨ, Tᵨ)
+  ω_exact = membrane_dispersion_exact(op.k, op.h; g, mᵨ, Tᵨ)
   (; ω=mode.ω, ω_exact, relative_error=(mode.ω - ω_exact) / ω_exact,
-     mode_fraction=mode.fraction, quadratic_defect=ops.quadratic_defect,
-     zero_blocks, antisymmetry, asymmetry, ndofs=size(K, 1))
+     mode_fraction=mode.fraction, quadratic_defect=op.quadratic_defect,
+     zero_blocks=max(op.zero_blocks, op.structural_damping),
+     antisymmetry=op.antisymmetry, asymmetry, ndofs=op.ndofs)
 end
 
 """
