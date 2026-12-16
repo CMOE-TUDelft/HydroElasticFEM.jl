@@ -8,9 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Verification of the coupled frequency-domain operator against the exact dispersion relation of a floating membrane, `ω²(1 + mᵨ k tanh kh) = (g k + Tᵨ k³) tanh kh`, on a cell periodic in x (`test/Verification/MembraneDispersionTests.jl`, full sweep in `verification/membrane_dispersion_convergence.jl`). The matrices `K`, `C`, `M` are read from the operator that `build_problem` assembles, and the eigenvalue of the `k = 2π/L` mode converges from above at the theoretical rate `h^(2p)` (observed 2.000 for P1 and 3.998 for P2) in deep (`kh = 3`) and shallow (`kh = 0.3`) water. With `mᵨ = Tᵨ = 0` it recovers `ω² = g k tanh kh`, and the `FreeSurface` path gives the same discrete eigenvalue for `βₕ = 0.5` and `βₕ = 1`.
-- Analytical transient-solver verification for Newmark and generalized-alpha: equilibrium, exact constant-acceleration forcing, second-order oscillator convergence, phase and amplitude error, stability, and discrete energy/work balance.
-- Generalized-α amplification-matrix verification for `ρ∞ ∈ {0, 0.5, 0.8, 1}` (`test/Simulation/TimeSchemeTests.jl`): one package step on `ü + ω²u = 0` equals the hand-derived `A(ωΔt)`; the spectral radius tends to `ρ∞` at the derived rate `(ωΔt)^(-2/3)`, equals `1 − (1−ρ∞)³/(2(1+ρ∞)³)(ωΔt)⁴ + O((ωΔt)⁶)` at small `ωΔt`, and the relative period error converges at second order with the derived coefficient.
+- Verification of the coupled membrane–fluid frequency-domain operator against the exact floating-membrane dispersion relation `ω²(1 + mᵨ k tanh kh) = (g k + Tᵨ k³) tanh kh`, with `h^(2p)` eigenvalue convergence for P1 and P2 in deep and shallow water and the free-surface limit `ω² = g k tanh kh`. Since [PR#82](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/82).
+- Analytical verification of the Newmark and generalized-α solvers: equilibrium, constant-acceleration forcing, oscillator convergence, phase and amplitude error, stability and energy/work balance. Since [PR#82](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/82).
+- Verification of the generalized-α amplification matrix for `ρ∞ ∈ [0, 1]`: one step equals the hand-derived `A(ωΔt)`, with the derived spectral-radius and period-error asymptotics. Since [PR#82](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/82).
 - `ResonatorField`, a homogenised field of mass-spring-damper resonators with number density `n(x)` (per unit length on line structures, per unit area on plates) on any host structure in 2D or 3D: a field `q` on the host's surface with inertia `∫ nM/ρw q̈ ξ`, spring `∫ nK/ρw (q − η)(ξ − v)` and dashpot `∫ nC/ρw (q̇ − η̇)(ξ − v)` (symmetric; frequency and time domain). `M`, `K`, `C` and `n` may be functions of position (graded populations). `effective_mass_density(rf, ω)` returns the added dynamic mass. Validated against the exact effective-mass dispersion relation of a resonator-loaded floating beam, against a `ResonatorArray` of spacing `a = 1/n` (second-order convergence), and in 3D (plate + field equals beam + field to round-off), `test/Physics/ResonatorFieldTests.jl`.
 - `TensionedEulerBernoulliBeam`, a structural model combining membrane pre-tension stiffness with Euler-Bernoulli bending stiffness (governing equation `m·ηₜₜ + EI·Δ²η - ∇·(T∇η) = p`). Reduces exactly to `Membrane` when `EIᵨ = 0` and to `EulerBernoulliBeam` when `Tᵨ = 0`, verified at the assembled-matrix level. Supports the same `JointRotationalSpring` connections as `EulerBernoulliBeam`.
 - `AbstractHydroelasticStructure`, a shared base type for `Membrane`, `EulerBernoulliBeam`, and `TensionedEulerBernoulliBeam` that factors out their common `mass`, hydrostatic `stiffness`, `rhs`, and stiffness-proportional Rayleigh `damping` weak forms. New structures following this pattern now only implement `mass_density`, `damping_parameter`, and `stiffness_operator` (see the "Shortcut for standard hydroelastic structures" note in the "Adding a New Structure" guide).
@@ -53,50 +53,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `build_fe_spaces` skips physics entities without fields of their own (e.g. `PlateConnection`). Since [PR#71](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/71).
 - Resonator ↔ structure coupling is restricted to the resonators whose `host_domain_symbol` equals the structure's `space_domain_symbol` (`attached_resonators`). With several structures that have separate fields, each resonator couples only to its own structure, and one `ResonatorArray` may span several structures (mixed hosts are now allowed). Since [PR#73](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/73).
 - Linear transient residuals now use Gridap's native cached-form algebraic evaluation. HydroElasticFEM only wraps operators when it can additionally replace incident-sea forcing with precomputed spectral vectors. Since [PR#76](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/76).
-
-- Resonator parameter contract. `ResonatorSingle`, `resonator_array` and
-  `ResonatorField` raise `ArgumentError` for nonfinite `M`, `K`, `C` or `n`
-  and for `ρw ≤ 0` or nonfinite `ρw`; signed and zero `M`, `K`, `C` and `n`
-  remain allowed (negative `C` models active, energy-injecting damping).
-  `ResonatorSingle.ωn1` is `√(K/M)` or `nothing` when `M = 0` or `K/M < 0`
-  (previously `Inf` or a `DomainError` from `sqrt`); an explicit `ωn1` must
-  be a finite real value. `resonator_array` checks the length of
-  `variable_symbols`, and `effective_mass_density` raises `DomainError` at a
-  singular frequency. Function-valued `ResonatorField` parameters are not
-  validated pointwise.
-- Resonator contract errors. An explicit `ResonatorSingle.ωn1` must also be
-  nonnegative and must be `nothing` when `K/M < 0` (it was accepted with any
-  sign). The vector `resonator_array` names the offending entry (e.g.
-  `K[2]`) and both helpers name the argument whose length differs from `N`.
-- `TimeConfig` rejects a nonfinite `Δt` (`Inf` was accepted) and a
-  generalized-α `ρ∞` outside `[0, 1]`, including `NaN`, with an
-  `AssertionError` that names the value. Gridap clamped such a `ρ∞` (with a
-  warning, and passed `NaN` through), while `time_integration_parameters`,
-  and so the automatic `αₕ`, used the unclamped value. The docstring states
-  the ranges.
+- Resonator parameter contract: `ResonatorSingle`, `resonator_array` and `ResonatorField` accept signed or zero `M`, `K`, `C` and `n`, and raise an `ArgumentError` naming the parameter (e.g. `K[2]`) for nonfinite values, `ρw ≤ 0` or mismatched lengths. `ωn1` is `√(K/M)`, or `nothing` when `M = 0` or `K/M < 0`; an explicit `ωn1` must match that rule and be nonnegative. Function-valued `ResonatorField` parameters are not validated. Since [PR#82](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/82).
+- `TimeConfig` requires a finite `Δt > 0` and `ρ∞ ∈ [0, 1]`, so the integrator and the automatic `αₕ` use the same scheme parameters. Since [PR#82](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/82).
 
 ### Fixed
-- `ResonatorSingle(M = …, K = …)` with a non-real `M` or `K` (e.g. a string,
-  `nothing` or a complex number) raised a `MethodError` from the `ωn1`
-  default before validation ran; it now raises the contract's
-  `ArgumentError` naming the parameter and its value.
-- `build_fe_spaces` (and so `build_problem`/`simulate`) rejects a
-  `ResonatorArray` that would be the first of several FE fields (e.g.
-  `[resonators, structure]`) with an `ArgumentError` that names the array and
-  asks for host-first order. Before, Gridap 0.20.7 failed later in assembly
-  with `UndefVarError: A not defined` (its `BlockMap` cannot mix the
-  `ConstantFESpace` and Lagrangian cell-DOF types). Fields are not reordered,
-  so the entity order still fixes the DOF order. A `ResonatorField` may come
-  before its host.
-- `CartesianDomain` (and `TankDomain`) rejects nonfinite or non-increasing
-  bounds, nonpositive lengths and nonpositive cell counts with an
-  `ArgumentError`, instead of building an invalid mesh. `ramp_profile`
-  rejects a zero, empty or nonfinite `direction` instead of returning `NaN`.
-- Documentation: `EulerBernoulliBeam.ωn1` is the first nonzero free-free
-  frequency of a uniform dry beam (the docstring said clamped-free), and the
-  membrane `mᵨ` has units of metres (the docstring said dimensionless).
-- Physics residuals now subtract nonzero Gridap RHS contributions and accept
-  absent zero-forcing contributions in single-entity and coupling forms.
+- `ResonatorSingle` with a non-real `M` or `K` raises the contract's `ArgumentError` instead of a `MethodError`. Since [PR#82](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/82).
+- `build_fe_spaces` rejects a `ResonatorArray` placed before its host structure with an `ArgumentError`, instead of failing in Gridap assembly with `UndefVarError: A not defined`. A `ResonatorField` may still precede its host. Since [PR#82](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/82).
+- `CartesianDomain` and `TankDomain` reject nonfinite or non-increasing bounds and nonpositive lengths or cell counts, and `ramp_profile` rejects a zero, empty or nonfinite `direction`. Since [PR#82](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/82).
+- Docstrings: `EulerBernoulliBeam.ωn1` is the first nonzero free-free frequency of a uniform dry beam, and the membrane `mᵨ` is in metres. Since [PR#82](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/82).
+- Physics residuals subtract nonzero Gridap RHS contributions and accept absent zero-forcing contributions in single-entity and coupling forms. Since [PR#82](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/82).
 - Integration domains not covered by a physics entity (C/DG skeletons such as `:Λη`, damping zones, `:Γlateral`, joints) now use the highest entity quadrature degree instead of 2, so higher-order plate skeletons are no longer under-integrated. Derived measure keys (`:dΓd_i`, `:dΛη_i`, joint measures) use the same value via a new `:default` entry of the degree dictionary instead of a hard-coded 4. Since [PR#59](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/59).
 - `build_fe_spaces` builds the resonator `ConstantFESpace`s on the volume `:Ω`. With the default host `:Γη`, assembling resonator terms failed with a Gridap type-instability error. [PR#66](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/66).
 - Frequency-domain `build_problem` with a `ResonatorArray` failed in assembly (`Cannot convert ArrayBlock{ComplexF64} to ArrayBlock{Float64}`) because the real stiffness cell data mixed with complex data. Frequency-domain stiffness terms are now complex, and the default zero forcing is `ComplexF64`. Since [PR#74](https://github.com/CMOE-TUDelft/HydroElasticFEM.jl/pull/74).
