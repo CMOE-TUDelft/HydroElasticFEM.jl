@@ -38,6 +38,7 @@ using Test
   include("Verification/MembraneManufacturedSolutionTests.jl")
   include("Verification/PotentialFlowAirySolutionTests.jl")
   include("Verification/MembraneDispersionTests.jl")
+  include("Verification/ResonatorMembraneDispersionTests.jl")
   include("Verification/SloshingProductionTests.jl")
 
   # ==========================================================================
