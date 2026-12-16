@@ -38,6 +38,7 @@ using Test
   include("Verification/MembraneManufacturedSolutionTests.jl")
   include("Verification/PotentialFlowAirySolutionTests.jl")
   include("Verification/MembraneDispersionTests.jl")
+  include("Verification/SloshingProductionTests.jl")
 
   # ==========================================================================
   # Time-domain solvers
