@@ -9,9 +9,10 @@ checks and the coverage report are in
 
 ## Test counts
 
-Measured on 2026-12-16 on macOS ARM64 (Apple M4 Pro), Julia 1.11.1, one
-thread, with the ignored root manifest (Gridap 0.20.7, GridapGmsh 0.7.4,
-WaveSpec 0.3.1):
+Measured on 2026-12-16 on macOS ARM64 (Apple M4 Pro), one thread: Julia
+1.11.1 with coverage and the ignored root manifest (Gridap 0.20.7,
+GridapGmsh 0.7.4, WaveSpec 0.3.1), and Julia 1.10.14 on a clean copy with a
+fresh manifest (Gridap 0.20.12, GridapGmsh 0.7.4, WaveSpec 0.3.3):
 
 ```sh
 JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 julia --startup-file=no --project=. \
@@ -20,9 +21,11 @@ JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 julia --startup-file=no --project=. \
 
 | Platform | Julia | Passed | Failed/errors | Broken/skipped | Testset time | Command time |
 |---|---:|---:|---:|---:|---:|---:|
-| macOS ARM64 | 1.11.1 | 2,099 | 0 | 4 | 7m14.6s | 450.8s |
+| macOS ARM64, coverage | 1.11.1 | 2,370 | 0 | 4 | 7m22.0s | 469.5s |
+| macOS ARM64, Gridap 0.20.12 | 1.10.14 | 2,370 | 0 | 4 | 5m57.8s | 372.8s |
 
-GitHub-hosted CI on the same assertions (2026-12-15, Gridap 0.20.12):
+GitHub-hosted CI on 2026-12-15 (Gridap 0.20.12), before the sloshing and
+resonator-loaded dispersion cases were added:
 
 | Job | Julia | Passed | Failed/errors | Broken/skipped |
 |---|---:|---:|---:|---:|
@@ -45,25 +48,31 @@ cheaper than it would be standalone.
 
 | Top-level include | Wall time [s] | Passed | Broken |
 |---|---:|---:|---:|
-| `Geometry/GeometryTests.jl` | 39.6 | 498 | 3 |
-| `Physics/PhysicsTests.jl` | 201.3 | 723 | 0 |
-| `Simulation/SimulationTests.jl` | 50.9 | 458 | 0 |
-| `PostProcessing/PostProcessingTests.jl` | 0.7 | 90 | 0 |
-| `UtilitiesTests.jl` | 0.1 | 4 | 0 |
-| `Verification/MembraneManufacturedSolutionTests.jl` | 1.0 | 5 | 0 |
+| `Geometry/GeometryTests.jl` | 40.3 | 498 | 3 |
+| `Physics/PhysicsTests.jl` | 211.2 | 723 | 0 |
+| `Simulation/SimulationTests.jl` | 52.5 | 458 | 0 |
+| `PostProcessing/PostProcessingTests.jl` | 0.6 | 90 | 0 |
+| `UtilitiesTests.jl` | 0.0 | 4 | 0 |
+| `Verification/MembraneManufacturedSolutionTests.jl` | 0.9 | 5 | 0 |
 | `Verification/PotentialFlowAirySolutionTests.jl` | 1.8 | 5 | 0 |
-| `Verification/MembraneDispersionTests.jl` | 2.0 | 98 | 0 |
-| `Membrane/TimeDomain/MemTimeLrmmTests.jl` | 34.4 | 13 | 0 |
-| `Membrane/TimeDomain/MemTimeDampingZonePackageTests.jl` | 10.4 | 19 | 0 |
-| `examples/EulerBernoulliBeamWeakFormTests.jl` | 4.2 | 18 | 0 |
+| `Verification/MembraneDispersionTests.jl` | 2.3 | 98 | 0 |
+| `Verification/ResonatorMembraneDispersionTests.jl` | 4.2 | 166 | 0 |
+| `Verification/SloshingProductionTests.jl` | 1.9 | 105 | 0 |
+| `Membrane/TimeDomain/MemTimeLrmmTests.jl` | 36.2 | 13 | 0 |
+| `Membrane/TimeDomain/MemTimeDampingZonePackageTests.jl` | 10.8 | 19 | 0 |
+| `examples/EulerBernoulliBeamWeakFormTests.jl` | 4.4 | 18 | 0 |
 | `examples/TensionedEulerBernoulliBeamWeakFormTests.jl` | 0.2 | 11 | 0 |
-| `examples/KhabakhpashevaBeamJointTests.jl` | 39.1 | 31 | 0 |
+| `examples/KhabakhpashevaBeamJointTests.jl` | 41.3 | 31 | 0 |
 | `examples/test_liu_benchmark.jl` | 0.1 | 0 | 1 |
-| `examples/test_yago_3d_freq.jl` | 31.3 | 126 | 0 |
-| **Total** | **417.0** | **2,099** | **4** |
+| `examples/test_yago_3d_freq.jl` | 32.7 | 126 | 0 |
+| **Total** | **441.4** | **2,370** | **4** |
 
-The same measurement gave 414.2 s on 2026-12-14 and 416.4 s on 2026-12-15.
-Each verification include stays under 3 s inside the suite.
+The same measurement gave 414.2 s on 2026-12-14 (1,821 assertions) and
+416.4 s on 2026-12-15 (2,099); includes whose tests did not change vary by
+up to 5% between these runs. Each verification include stays under 5 s
+inside the suite, because the coupled operators are compiled by the
+first verification file that uses them; standalone, the sloshing and
+resonator-loaded dispersion files take about 25 s each.
 
 ## Static checks
 
@@ -73,16 +82,18 @@ CI runs three static checks before the tests, on every job:
 `check_helper_collisions.jl` (no two files of the suite define the same
 global name) and `check_process_refs.jl` (tracked content contains no
 development-process references). Their exceptions, each with a reason, are
-in [`allowlist.toml`](allowlist.toml), and `test_tooling.jl` tests each check
-on synthetic passing and failing inputs. On 2026-12-16 the checks
-registered 56 of 56 test files, checked 62 suite files (test files plus the
+in [`allowlist.toml`](allowlist.toml), and `test_tooling.jl` tests each
+check on synthetic passing and failing inputs. On 2026-12-16 the checks
+registered 58 of 58 test files, checked 66 suite files (test files plus the
 `verification/` and `examples/` scripts they include) for unseeded calls and
-global-name collisions, and found none.
+global-name collisions, and found none; 141 tracked files contain no
+development-process references.
 
 ## Line coverage
 
 | Date | Platform | Julia | Covered / estimated lines |
 |---|---|---:|---:|
+| 2026-12-16 | macOS ARM64 | 1.11.1 | 1,994 / 2,427 (82.16%) |
 | 2026-12-15 | macOS ARM64 | 1.11.1 | 1,994 / 2,427 (82.16%) |
 | 2026-12-13 | Linux ARM64 and x86-64 | 1.11.9 | 1,999 / 2,367 (84.45%) |
 | 2026-12-13 | macOS ARM64 | 1.11.1 | 1,921 / 2,366 (81.19%) |
