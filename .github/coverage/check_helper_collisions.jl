@@ -90,8 +90,9 @@ function collect_globals!(out, ex, line=Ref(0))
     length(ex.args) == 3 && collect_globals!(out, ex.args[3], line)
   elseif h == :if || h == :elseif
     foreach(a -> collect_globals!(out, a, line), ex.args[2:end])
-  elseif h == :macrocall && ex.args[1] in (Symbol("@static"),
-                                            Symbol("@eval"))
+  elseif h == :macrocall && ex.args[1] in (
+      Symbol("@static"), Symbol("@eval"), Symbol("@doc"),
+      GlobalRef(Core, Symbol("@doc")))
     foreach(a -> collect_globals!(out, a, line), ex.args[2:end])
   elseif h == :function || h == :macro
     name = signature_name(ex.args[1])
