@@ -183,7 +183,7 @@ function build_fe_spaces(entities,
         if entity isa P.ResonatorArray
             resn = entity.resonators
             isempty(resn) && throw(ArgumentError("Resonator array at position $ientity of the `entities` collection must be non-empty."))
-            if sum(num_free_dofs, test_spaces; init=0) == 0
+            if isempty(test_spaces)
                 leading_resonators =
                     (ientity, P.variable_symbol.(resn))
             end
