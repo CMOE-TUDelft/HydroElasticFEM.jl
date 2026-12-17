@@ -91,6 +91,8 @@ See also: [`ResonatorArray`](@ref), [`effective_mass_density`](@ref)
       value isa Function || _validate_resonator_parameter(name, value)
     end
     _validate_resonator_density(ρw)
+    ρw = Float64(ρw)
+    _validate_resonator_density(ρw)
     new(M, K, C, n, ρw, symbol, space_domain_symbol, fe)
   end
 end
