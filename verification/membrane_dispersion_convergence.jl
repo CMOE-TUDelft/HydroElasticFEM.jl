@@ -207,18 +207,17 @@ function free_surface_dispersion_frequency(; wavelength=1.0, kh, βₕ,
   # Rows κ: -iω Cκϕ ϕ + Kκκ κ = 0;  rows ϕ: (Kϕϕ - ω²Mϕϕ) ϕ - iω Cϕκ κ = 0.
   # Eliminating κ: Kϕϕ ϕ = ω² (Mϕϕ - Cϕκ Kκκ⁻¹ Cκϕ) ϕ.
   Cϕκ = Matrix(C[iϕ, iκ])
-  Meff = Matrix(M[iϕ, iϕ]) - Cϕκ * (lu(K[iκ, iκ]) \ Matrix(C[iκ, iϕ]))
   # Surface potential DOFs: rows of the coupling block that are not zero.
-  # Shape functions of nodes off the face evaluate to roundoff (≈1e-17) on
-  # it, so a relative threshold far above roundoff and far below O(1)
-  # separates the two sets.
+  # Ignore off-surface shape-function traces at roundoff level.
   row_norms = [norm(view(Cϕκ, i, :)) for i in axes(Cϕκ, 1)]
   surf = findall(>(1e-10 * maximum(row_norms)), row_norms)
   intr = setdiff(axes(Cϕκ, 1), surf)
+  CΓκ = Cϕκ[surf, :]
+  Ms = Matrix(M[iϕ[surf], iϕ[surf]]) -
+       CΓκ * (lu(K[iκ, iκ]) \ Matrix(C[iκ, iϕ[surf]]))
   Kϕ = K[iϕ, iϕ]
   S = Matrix(Kϕ[surf, surf]) -
       Matrix(Kϕ[surf, intr]) * (lu(Kϕ[intr, intr]) \ Matrix(Kϕ[intr, surf]))
-  Ms = Meff[surf, surf]
   asymmetry = max(_relative_asymmetry(S), _relative_asymmetry(Ms))
   F = eigen(Symmetric((S + S') / 2), Symmetric((Ms + Ms') / 2))
   ωs = sqrt.(max.(F.values, 0.0))
