@@ -110,20 +110,27 @@ function sloshing_modes(; L=1.0, W=nothing, h=0.5, nx, ny, nz=nothing,
   # Rows κ: -iω Cκϕ ϕ + Kκκ κ = 0;  rows ϕ: (Kϕϕ - ω²Mϕϕ) ϕ - iω Cϕκ κ = 0.
   # Eliminating κ: Kϕϕ ϕ = ω² (Mϕϕ - Cϕκ Kκκ⁻¹ Cκϕ) ϕ.
   Cϕκ = Matrix(C[iϕ, iκ])
-  Meff = Matrix(M[iϕ, iϕ]) - Cϕκ * (lu(K[iκ, iκ]) \ Matrix(C[iκ, iϕ]))
-  # Surface potential DOFs: the non-zero rows of the coupling block. Shape
-  # functions of nodes off the surface evaluate to roundoff on it, so a
-  # threshold far above roundoff and far below O(1) separates the sets.
+  # Separate surface traces from off-surface roundoff before condensation.
   row_norms = [norm(view(Cϕκ, i, :)) for i in axes(Cϕκ, 1)]
   surf = findall(>(1e-10 * maximum(row_norms)), row_norms)
   intr = setdiff(axes(Cϕκ, 1), surf)
-  # Meff vanishes off the surface; the potential there is condensed
-  # exactly (harmonic extension of the surface trace).
-  off_surface_mass = norm(Meff[intr, :]) / norm(Meff)
+  κ_factor = lu(K[iκ, iκ])
+  Ms = Matrix(M[iϕ[surf], iϕ[surf]]) -
+       Cϕκ[surf, :] * (κ_factor \ Matrix(C[iκ, iϕ[surf]]))
+  # Preserve the full-mass leakage diagnostic without a dense volume matrix.
+  mass_norm2 = 0.0
+  off_surface_norm2 = 0.0
+  for first in 1:64:length(iϕ)
+    cols = first:min(first + 63, length(iϕ))
+    block = Matrix(M[iϕ, iϕ[cols]]) -
+            Cϕκ * (κ_factor \ Matrix(C[iκ, iϕ[cols]]))
+    mass_norm2 += sum(abs2, block)
+    off_surface_norm2 += sum(abs2, view(block, intr, :))
+  end
+  off_surface_mass = sqrt(off_surface_norm2 / mass_norm2)
   Kϕ = K[iϕ, iϕ]
   S = Matrix(Kϕ[surf, surf]) -
       Matrix(Kϕ[surf, intr]) * (lu(Kϕ[intr, intr]) \ Matrix(Kϕ[intr, surf]))
-  Ms = Meff[surf, surf]
   asymmetry = max(_asymmetry(S), _asymmetry(Ms))
   F = eigen(Symmetric((S + S') / 2), Symmetric((Ms + Ms') / 2))
   λ = F.values
