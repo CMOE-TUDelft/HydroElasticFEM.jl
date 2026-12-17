@@ -187,7 +187,7 @@ tank = TankDomain(
 # Add the membrane entity:
 membrane = Membrane(
     L  = Lm,
-    mᵨ = 0.9,       # surface mass density / ρ_w [dimensionless]
+    mᵨ = 0.9,       # surface mass density / ρ_w [m]
     Tᵨ = 98.1,      # surface tension / ρ_w [m³/s²]
     g  = 9.81,
     fe = FESpaceConfig(order = 1, vector_type = Vector{ComplexF64}),

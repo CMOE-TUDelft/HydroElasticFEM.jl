@@ -24,9 +24,9 @@ const _MISSING_TAGS_MSH = joinpath(_FIXTURES_DIR, "tank2d_missing_tags.msh")
 # the test suite green, and verify separately on Linux/x86-64.
 #
 # Remove this guard once the upstream bug is fixed.
-const _GMSH_SKIP = Sys.isapple() && Sys.ARCH == :aarch64
+const _GMSH_DOMAIN_SKIP = Sys.isapple() && Sys.ARCH == :aarch64
 
-if _GMSH_SKIP
+if _GMSH_DOMAIN_SKIP
   @warn "GmshDomain tests skipped: Julia 1.11 JIT crash on macOS ARM64 " *
         "(upstream GridapGmsh incompatibility).  Run on Linux/x86-64 to verify."
 
@@ -137,4 +137,4 @@ else  # ── all other platforms ───────────────
     @test length(trians[:Γ_dampings])   == 0
   end
 
-end  # _GMSH_SKIP
+end  # _GMSH_DOMAIN_SKIP

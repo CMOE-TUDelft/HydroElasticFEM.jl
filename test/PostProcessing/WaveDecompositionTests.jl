@@ -25,6 +25,52 @@ import HydroElasticFEM.PostProcessing as PP
     @test isapprox(fit2.B, B0; atol=1e-9)
 end
 
+@testset "fit_wave_components — analytic component cases" begin
+    tol = POSTPROCESSING_BENCHMARK_MANIFEST.tolerance
+
+    for case in POSTPROCESSING_BENCHMARK_MANIFEST.decomposition_cases
+        xs = collect(case.xs)
+        vals = [
+            case.A * exp(im * case.k * x) + case.B * exp(-im * case.k * x)
+            for x in xs
+        ]
+        fit = PP.fit_wave_components(xs, vals, case.k)
+        @test isapprox(fit.A, case.A; atol=tol.amplitude)
+        @test isapprox(fit.B, case.B; atol=tol.amplitude)
+        @test fit.residual < tol.residual
+        @test fit.k == case.k
+    end
+end
+
+@testset "fit_wave_components — mixed-frequency and wrong-k diagnostics" begin
+    tol = POSTPROCESSING_BENCHMARK_MANIFEST.tolerance
+    mixed = POSTPROCESSING_BENCHMARK_MANIFEST.mixed_frequency_case
+    xs = collect(mixed.xs)
+    vals = [
+        mixed.A * exp(im * mixed.k_fit * x) +
+        mixed.B * exp(im * mixed.k_other * x)
+        for x in xs
+    ]
+
+    fit = PP.fit_wave_components(xs, vals, mixed.k_fit)
+    reconstructed = [
+        fit.A * exp(im * mixed.k_fit * x) + fit.B * exp(-im * mixed.k_fit * x)
+        for x in xs
+    ]
+    @test fit.residual > tol.mixed_signal_residual_min
+    @test norm(reconstructed - vals) / norm(vals) ≈ fit.residual rtol=1e-10
+
+    wrong_k = POSTPROCESSING_BENCHMARK_MANIFEST.wrong_wavenumber_case
+    xs_wrong_k = collect(wrong_k.xs)
+    vals_wrong_k = [
+        wrong_k.A * exp(im * wrong_k.k_source * x) +
+        wrong_k.B * exp(-im * wrong_k.k_source * x)
+        for x in xs_wrong_k
+    ]
+    fit_wrong_k = PP.fit_wave_components(xs_wrong_k, vals_wrong_k, wrong_k.k_fit)
+    @test fit_wrong_k.residual > tol.wrong_wavenumber_residual_min
+end
+
 @testset "fit_wave_components — degenerate spacing is flagged via cond" begin
     k = 0.35
     Lhalf = π / k   # spacing at exactly Lwave/2 is the classic degeneracy

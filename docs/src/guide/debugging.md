@@ -95,6 +95,13 @@ The resonator assembler expects at least one element.
 Either remove the resonator from the `physics` vector, or initialize it with at least
 one `ResonatorSingle`.
 
+### `UndefVarError: A not defined` in `BlockMap` (resonators)
+
+A `ResonatorArray` was the first FE field of the physics vector.
+`build_fe_spaces` now rejects this with an `ArgumentError`. Put the
+`ResonatorArray` after its host structure, e.g.
+`PhysicsParameters[fluid, fsurf, membrane, resonators]`.
+
 ## B. Physics Sanity Checks
 
 Run these checks after every new simulation to catch silent errors before publishing.

@@ -32,6 +32,16 @@ using Test
   include("UtilitiesTests.jl")
 
   # ==========================================================================
+  # Scientific verification
+  # ==========================================================================
+
+  include("Verification/MembraneManufacturedSolutionTests.jl")
+  include("Verification/PotentialFlowAirySolutionTests.jl")
+  include("Verification/MembraneDispersionTests.jl")
+  include("Verification/ResonatorMembraneDispersionTests.jl")
+  include("Verification/SloshingProductionTests.jl")
+
+  # ==========================================================================
   # Time-domain solvers
   # ==========================================================================
 

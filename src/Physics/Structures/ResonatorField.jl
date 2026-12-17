@@ -41,6 +41,18 @@ in 3D) corresponds to `n = 1/a` (`1/a²`). The field enters the same
 `physics` vector as the host structure; it is time- and frequency-domain
 ready (no extra forcing form).
 
+`M`, `K`, `C`, and `n` may be signed or zero. Numeric values must be
+finite real numbers and `ρw` must be finite and positive; invalid values
+raise, at construction, an `ArgumentError` naming the parameter and the
+offending value. Function-valued parameters are not validated, neither at
+construction nor during assembly: they must return finite real values
+wherever they are evaluated (the quadrature points of the field's
+triangulation), and a nonfinite value propagates into the assembled
+operator rather than raising an error. Negative `C` (or `n C`) can inject
+energy: the dashpot matrix is then negative semidefinite, and indefinite
+when `n C` changes sign on the structure. The usual real frequency and
+damping-ratio interpretation assumes `M > 0` and `K ≥ 0`.
+
 # Fields
 - `M` — mass [kg] of one resonator; a number or function `x -> value`.
 - `K` — stiffness [N/m] of one resonator; a number or function `x -> value`.
@@ -74,6 +86,15 @@ See also: [`ResonatorArray`](@ref), [`effective_mass_density`](@ref)
   symbol::Symbol = :q
   space_domain_symbol::Symbol = :Γη
   fe::FESpaceConfig = FESpaceConfig()
+  function ResonatorField(M, K, C, n, ρw, symbol, space_domain_symbol, fe)
+    for (name, value) in ((:M, M), (:K, K), (:C, C), (:n, n))
+      value isa Function || _validate_resonator_parameter(name, value)
+    end
+    _validate_resonator_density(ρw)
+    ρw = Float64(ρw)
+    _validate_resonator_density(ρw)
+    new(M, K, C, n, ρw, symbol, space_domain_symbol, fe)
+  end
 end
 
 variable_symbol(rf::ResonatorField) = rf.symbol
@@ -97,11 +118,16 @@ field contributes to its host at angular frequency `ω` (time factor
 ``e^{-i\\omega t}``):
 ``n M (K - i\\omega C) / (\\rho_w (K - i\\omega C - \\omega^2 M))``.
 `x` is needed only when a parameter is a function of position.
+Throws `DomainError` when the elimination denominator is zero.
 """
 function effective_mass_density(rf::ResonatorField, ω, x=nothing)
-  M, K, C, n = (_rf_eval(p, x) for p in (rf.M, rf.K, rf.C, rf.n))
+  M, K, C, n = (_rf_eval(getproperty(rf, name), x)
+                 for name in (:M, :K, :C, :n))
   Kc = K - im * ω * C
-  return n * M / rf.ρw * Kc / (Kc - ω^2 * M)
+  denominator = Kc - ω^2 * M
+  iszero(denominator) && throw(DomainError(ω,
+    "resonator effective mass is undefined at a singular frequency"))
+  return n * M / rf.ρw * Kc / denominator
 end
 
 _rf_eval(p::Real, x) = p
@@ -110,17 +136,20 @@ _rf_eval(p::Function, x) = p(x)
 _rf_iszero(p) = p isa Real && iszero(p)
 
 # n·p/ρw as a number, or as a CellField on `trian` if any factor depends on x.
-function _rf_coefficient(rf::ResonatorField, p, trian)
+function _rf_coefficient(rf::ResonatorField, name::Symbol, trian)
+  p = getproperty(rf, name)
   if rf.n isa Real && p isa Real
     return Float64(rf.n * p / rf.ρw)
   end
   return CellField(x -> _rf_eval(rf.n, x) * _rf_eval(p, x) / rf.ρw, trian)
 end
 
-function _rf_self_form(rf::ResonatorField, p, dom::IntegrationDomains, x, y)
+function _rf_self_form(
+  rf::ResonatorField, name::Symbol, dom::IntegrationDomains, x, y
+)
   sym = variable_symbol(rf)
   q, ξ = x[sym], y[sym]
-  c = _rf_coefficient(rf, p, get_triangulation(ξ))
+  c = _rf_coefficient(rf, name, get_triangulation(ξ))
   ∫(c * q * ξ)_space_measure(dom, rf)
 end
 
@@ -130,7 +159,7 @@ end
 Resonator inertia `∫ n M/ρw q̈ ξ dΓ`.
 """
 mass(rf::ResonatorField, dom::IntegrationDomains, x_tt, y) =
-  _rf_self_form(rf, rf.M, dom, x_tt, y)
+  _rf_self_form(rf, :M, dom, x_tt, y)
 
 """
     damping(rf::ResonatorField, dom, x_t, y)
@@ -138,7 +167,7 @@ mass(rf::ResonatorField, dom::IntegrationDomains, x_tt, y) =
 Dashpot, resonator-only part `∫ n C/ρw q̇ ξ dΓ`.
 """
 damping(rf::ResonatorField, dom::IntegrationDomains, x_t, y) =
-  _rf_self_form(rf, rf.C, dom, x_t, y)
+  _rf_self_form(rf, :C, dom, x_t, y)
 
 """
     stiffness(rf::ResonatorField, dom, x, y)
@@ -146,7 +175,7 @@ damping(rf::ResonatorField, dom::IntegrationDomains, x_t, y) =
 Spring, resonator-only part `∫ n K/ρw q ξ dΓ`.
 """
 stiffness(rf::ResonatorField, dom::IntegrationDomains, x, y) =
-  _rf_self_form(rf, rf.K, dom, x, y)
+  _rf_self_form(rf, :K, dom, x, y)
 
 has_mass_form(::ResonatorField) = true
 has_damping_form(rf::ResonatorField) = !_rf_iszero(rf.C)

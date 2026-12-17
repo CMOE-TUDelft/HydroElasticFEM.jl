@@ -123,8 +123,10 @@ elastic operator via [`stiffness_operator`](@ref) (bending, via
 - `fe::FESpaceConfig` — FE discretisation parameters
 - `damping_zones::Vector{StructuralDampingZone}` — Position-dependent damping
   zones (wave absorbers); default none. See [`StructuralDampingZone`](@ref).
-- `ωn1::Union{Float64,Nothing}` — First dry analytical natural frequency [rad/s], derived
-  from `EIᵨ` and `mᵨ` for clamped-free; `nothing` when `EIᵨ` is a `Function`
+- `ωn1::Union{Float64,Nothing}` — First nonzero dry free-free analytical
+  natural frequency [rad/s] for a uniform beam; excludes the rigid-body modes
+  and does not account for gravity, joints, or fluid coupling. `nothing`
+  when `EIᵨ` is a `Function`.
 
 # Example
 ```julia

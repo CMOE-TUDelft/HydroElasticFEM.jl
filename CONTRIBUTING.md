@@ -12,8 +12,68 @@ julia --project -e 'using Pkg; Pkg.test(julia_args=["-O1"])'
 `-O1` is what CI uses: the suite is dominated by compiling Gridap's generated
 code, which takes several times longer at the default `-O2`.
 
-All 861 tests should pass (2 broken on macOS ARM64 — the Liu Gmsh benchmark —
-are expected and are not regressions).
+The test summary must have no failures or errors. On macOS ARM64 the Gmsh and
+Liu tests are skipped due to an upstream JIT crash. An interface-trace test is
+also marked broken. Julia reports both skips and expected-broken tests as broken.
+
+Pass and broken counts are not recorded here: they change whenever tests are
+added and differ by platform. The latest measured counts, the platform
+differences and per-file wall times are in
+[`.github/coverage/REPORT.md`](.github/coverage/REPORT.md); reproduce them
+with the `Pkg.test` command above (CI runs it with one Julia thread at `-O1`).
+
+### Test registration and line coverage
+
+CI checks that every Julia test file is reachable through literal `include`
+calls from `test/runtests.jl`. The registration check is static:
+platform-conditional includes still need to be exercised on suitable runners.
+The same script fails on any `rand`, `randn`, `randperm` or similar call in
+the suite that does not take an explicit seeded RNG as its first argument;
+use a local `rng = Random.Xoshiro(seed)`. Two further static checks run
+next to it. `check_helper_collisions.jl` fails when two files of the suite
+define the same global name: `include` evaluates every file in `Main`, so a
+second definition silently replaces the first and results depend on include
+order. Give file-local helpers a unique name or put them inside a module.
+`check_process_refs.jl` fails when tracked content under `src`, `test`,
+`docs/src`, `verification`, `.github` or `benchmark`, or `NEWS.md` and
+`verification_catalogue.md`, refers to the development process (agent or
+session identifiers, coordinator, PI or handover references, development
+notes paths or local home paths). Justified exceptions are listed in
+`.github/coverage/allowlist.toml`.
+
+```bash
+julia --startup-file=no .github/coverage/check_registration.jl
+julia --startup-file=no .github/coverage/check_helper_collisions.jl
+julia --startup-file=no .github/coverage/check_process_refs.jl
+julia --startup-file=no --project=.github/coverage .github/coverage/test_tooling.jl
+```
+
+To reproduce the coverage job from the repository root:
+
+```bash
+julia --startup-file=no --project=.github/coverage -e 'using Pkg; Pkg.instantiate()'
+julia --startup-file=no --project=.github/coverage -e 'using CoverageTools; clean_folder("src")'
+julia --startup-file=no .github/coverage/check_registration.jl
+julia --startup-file=no --project=. -e 'using Pkg; Pkg.test(; coverage=true, julia_args=["-O1", "--startup-file=no"])'
+julia --startup-file=no --project=.github/coverage .github/coverage/report.jl > coverage-summary.md
+```
+
+`clean_folder` removes old source `.cov` files so separate runs are not merged.
+The pinned CoverageTools 1.4.2 parses Julia counters and estimates additional
+uncompiled executable lines from source. `coverage-summary.md` lists every
+source file, including those without a raw record; `lcov.info` contains the
+same estimated line data. A missing record does not prove a file never ran,
+and estimated lines are not a precise executable-line denominator. Neither
+report measures branch coverage. CI publishes both
+as the `line-coverage-julia-1.11-ubuntu` artifact and uploads LCOV to Codecov
+on a report-only basis. The main test suite remains blocking. Benchmark runs
+are separate and non-blocking; their timing comparisons are not scientific
+correctness tests.
+
+The package manifest is intentionally untracked, so record Julia and resolved
+package versions when comparing runs; identical `Project.toml` compatibility
+constraints do not guarantee identical resolutions. Mesh fixtures used by
+tests are tracked in `test/fixtures/meshes/`; Liu generates its own mesh.
 
 ## 2. Code Style
 
@@ -102,7 +162,7 @@ Add a body paragraph if the change is non-obvious.
 
 Before requesting review, verify:
 
-- [ ] `julia --project -e 'using Pkg; Pkg.test(julia_args=["-O1"])'` passes (861 passed, 2 broken)
+- [ ] `julia --project -e 'using Pkg; Pkg.test(julia_args=["-O1"])'` has no failures or errors
 - [ ] `julia --project=docs docs/make.jl` builds with zero errors and zero warnings
 - [ ] New entity has a docstring listing all fields with SI units
 - [ ] New entity appears in `docs/src/api/physics.md` under `@docs`

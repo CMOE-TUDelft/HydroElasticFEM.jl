@@ -1,3 +1,5 @@
+import LinearAlgebra as LA
+
 # =============================================================================
 # StructuralDampingZone.jl
 #
@@ -42,6 +44,8 @@ The Kelvin-Voigt part `τ` is stiffness-proportional, so its effect vanishes
 for long waves (``\\delta k \\propto k_0^4`` for bending).
 
 Several zones (e.g. one at each end) are summed.
+Negative `cᵨ` or `τ` is allowed and may inject, rather than dissipate,
+energy.
 
 # Fields
 - `profile::Function` — Zone profile `σ(x)` ∈ [0, 1], zero outside the zone;
@@ -93,7 +97,7 @@ ramp itself small.
 - `x_start::Real` — Coordinate where the ramp starts (`σ = 0`) [m]
 - `x_end::Real` — Coordinate where the ramp reaches `σ = 1` [m]
 - `power::Real` — Ramp exponent `p`; default 2
-- `direction` — Ramp direction (any vector, normalised internally);
+- `direction` — Nonzero, finite ramp direction (normalised internally);
   default `nothing`, i.e. the first coordinate
 """
 function ramp_profile(; x_start::Real, x_end::Real, power::Real=2,
@@ -105,7 +109,12 @@ function ramp_profile(; x_start::Real, x_end::Real, power::Real=2,
   if isnothing(direction)
     return x -> clamp((x[1] - s0) / Δ, 0.0, 1.0)^p
   end
-  d = Tuple(Float64.(direction)) ./ sqrt(sum(abs2, direction))
+  d = Tuple(Float64.(direction))
+  isempty(d) && throw(ArgumentError("direction must be nonempty and nonzero"))
+  magnitude = LA.norm(d)
+  (isfinite(magnitude) && magnitude > 0) ||
+    throw(ArgumentError("direction must have a finite, nonzero norm"))
+  d = d ./ magnitude
   coordinate(x) = sum(d[i] * x[i] for i in eachindex(d))
   return x -> clamp((coordinate(x) - s0) / Δ, 0.0, 1.0)^p
 end
