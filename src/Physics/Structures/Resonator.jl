@@ -70,6 +70,12 @@ See also: [`resonator_array`](@ref)
         for (name, value) in ((:M, M), (:K, K), (:C, C))
             _validate_resonator_parameter(name, value)
         end
+        M, K, C = Float64.((M, K, C))
+        for (name, value) in ((:M, M), (:K, K), (:C, C))
+            _validate_resonator_parameter(name, value)
+        end
+        _validate_resonator_density(ρw)
+        ρw = Float64(ρw)
         _validate_resonator_density(ρw)
         if !isnothing(ωn1)
             iszero(M) && throw(ArgumentError(
@@ -77,9 +83,9 @@ See also: [`resonator_array`](@ref)
             K / M < 0 && throw(ArgumentError(
                 "resonator ωn1 must be nothing when K/M < 0 " *
                 "(got $ωn1 for K/M = $(K / M))"))
-            ωn1 isa Real && isfinite(ωn1) || throw(ArgumentError(
-                "resonator ωn1 must be a finite real value or nothing " *
-                "(got $ωn1 for K/M = $(K / M))"))
+            _validate_resonator_parameter(:ωn1, ωn1)
+            ωn1 = Float64(ωn1)
+            _validate_resonator_parameter(:ωn1, ωn1)
             ωn1 >= 0 || throw(ArgumentError(
                 "resonator ωn1 must be nonnegative (got $ωn1)"))
         end
